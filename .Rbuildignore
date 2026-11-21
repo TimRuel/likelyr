@@ -10,3 +10,4 @@
 ^hex/
 ^inst/hex$
 ^dev$
+^CLAUDE\.md$

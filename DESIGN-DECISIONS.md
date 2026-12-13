@@ -1,0 +1,190 @@
+# likelyr rework: decisions and open items (as of 2026-12-13)
+
+Raw material for DESIGN.md. Every decision so far, organized by layer.
+
+**Status tags:**
+- **[D]** decided by Tim
+- **[P]** proposed, not yet explicitly decided
+- **[O]** open
+- **[L]** finding about the legacy code, to be fixed in the rework
+
+## 1. Goals and principles
+
+- **[D]** Rework likelyr: simplify it, design it on purpose, and stop changing the method for each application.
+- **[D]** It should be accessible to researchers without deep knowledge of programming or statistics, and broad
+  enough for many uses without compromising the method.
+- **[D] Three layers: definition, sampling, numerics.** Past bugs came from solving numerical or efficiency problems
+  inside the definition layer.
+- **[D] No thumb on the scale.** The IL should look like a log-likelihood because the definition makes it so, never
+  because it was artificially shaped.
+  - **Rule:** no step may choose, discard, or modify branches or curves based on how the result looks.
+  - **What the definition does and doesn't guarantee:**
+    - smoothness is forced by the definition, up to Monte Carlo error;
+    - a single peak is plausible but not guaranteed; check and report it, never enforce it;
+    - concavity is not a general property of log-likelihoods, because it depends on how ψ is scaled.
+- **[D] Fail loudly.** No `tryCatch(..., NULL)` or `-Inf` where a failure means something.
+- **[P]** A user can change the estimand only on purpose, through a small, named set of inputs. No numerical setting
+  can change it.
+
+## 2. Definition layer
+
+**Core method [D]:**
+1. ω ranges over full-parameter points on the level set {ψ(ω) = ψ̂}.
+2. **Branch value [D]:** the *global* maximum of E_ω[log L(θ)] subject to g(θ) = ψ, recorded as the **observed** ℓ at
+   that θ. The global maximum is chosen by E_ω[ℓ], never by observed ℓ.
+3. **IL** = the average of exp(branch) over ω ~ π, using self-normalized importance weights.
+4. Intervals come from LR inversion. If the IL has more than one peak, a union of intervals is the honest result.
+
+**π [D]:**
+- **Option B:** π is stated per application and reported with every result.
+- π is stated as a density through **conditioned constructors**: π = a proper base distribution conditioned on
+  ψ(ω) = ψ̂, e.g. `level_set_conditioned(dirichlet(1), space = "theta")`.
+- Why the conditioned form:
+  - it doesn't depend on coordinates; `space` only says where the base is written;
+  - a proper base gives a proper π, except at ψ̂ where ∇ψ = 0, which must be detected and stopped;
+  - the base can be sampled directly, so the definition itself can be checked.
+- "Uniform on the surface" is **not** offered as a constructor.
+- **Default π:** built-in families only; a custom `model_def()` has no default. Defaults may depend on the data.
+- **Rule:** π may depend on the data, including ψ̂, but **never on the ψ being evaluated**. One set of ω's and weights
+  is shared across the whole ψ grid.
+- **Regression default:** must reduce exactly to the no-effects default (Dirichlet(1) on θ) when the design is
+  intercept-only.
+  - **[O]** The concrete construction. Candidate: center the covariates, put Dirichlet(1) on θ at the center
+    (= the intercepts), and give the slopes a separate proper base (e.g. a Gaussian at the MLE). Check whether it
+    depends on how covariates are centered or scaled.
+
+**E_ω[ℓ] [D]:**
+- Derived by plugging in expected data wherever that is exact (ℓ linear in the data: exponential families with
+  canonical links).
+- Otherwise likelyr **errors** until the user chooses `expectation =` from:
+  - `"numerical"`: exact per-observation sums or quadrature, for independent observations;
+  - `"monte_carlo"`: M simulated datasets, fixed per ω so the objective is deterministic; the Monte Carlo error is
+    reported;
+  - `"analytic"`: a user-supplied E_loglik, verified against Monte Carlo before use;
+  - `"plugin_approx"`: kept, but it's an approximate, different estimand; it must be chosen explicitly and is
+    labeled in every result.
+- The result always records the expectation method and its error control.
+- E_ω is taken **conditional on the covariates**: X is held fixed and only Y is averaged over.
+
+**Estimands with covariates [D]:** both kinds are kept for now.
+- **At a reference point**, e.g. `simpson(at = x0)`.
+- **Averaged over the sample:** the marginal, purer estimand.
+  - **[O]** Its numerics. It previously caused heavy numerical problems and slowdowns.
+
+## 3. Sampling layer
+
+- **[D/P]** π (the target) is separate from q (the sampler's proposal). Self-normalized importance weights π/q connect
+  them; normalizing constants cancel.
+- **[P] Radial-chart sampler in η:**
+  - q can be computed at every point, and the sampler reaches any proper π when the level set is star-shaped.
+  - It factors along flat directions (MLR and fixed effects: a cylinder-shaped level set).
+- **[L]** The current projection samplers have a q that can't be computed, so they can't be reweighted. They must be
+  replaced.
+- **Hand-derived, still to be tested:**
+  - entropy and Simpson are monotone along rays softmax(t·u), via dH/dt = −t·Var_p(u) and
+    d/dt Σp² = 2·Cov_p(p, u);
+  - a weighted sum of rates is convex in β.
+- **[P] Pipeline:** validate the base → change of variables to η → log π = log p_η − log‖∇_η ψ‖ → q from the radial
+  chart → log w = log π − log q.
+- **[P] Verifying π:**
+  - **Always on, cheap:** contract checks; Pareto-k̂ (≥ 1 means improper); ESS(ψ) and k̂(ψ) at every grid point;
+    ray-crossing counts.
+  - **`verify_pi()`, expensive:** a second, independent sampler; the thin-shell rejection check; stability as the
+    number of draws grows.
+  - **Results show:** π plus an interpretable summary, ESS and k̂.
+  - **[O]** Which checks stop the run and which only warn. Whether `verify_pi()` is mandatory for a custom base.
+
+## 4. Numerics layer
+
+**Branch solving:**
+- **[P]** Find the distinct peaks at a few ψ values, follow each by continuation, and at each ψ keep the path with the
+  highest E_ω[ℓ].
+- **[P]** Estimands declare a shape (linear, quasi-convex, quasi-concave, unknown) and families declare concavity.
+  Plain continuation is used on sides proven to have a single optimum; peak-following elsewhere and whenever the
+  shape is "unknown".
+- **Hand-derived, still to be tested:**
+  - **Risk condition:** the optimum is unique if f is concave and the far-side region is convex. So: linear ψ, no
+    risk; entropy, risk on the low side only; Simpson, on the high side only; non-concave models, on both sides.
+  - **No-effects multinomial:**
+    - a branch point is the KL projection of ω onto the level set;
+    - stationary points have a two-root structure, which gives exact enumeration as a test oracle;
+    - **free cut:** the global optimum preserves ω's category ordering (rearrangement inequality), so the candidates
+      reduce to J "top-k" options;
+    - **free certificate:** the optimal *objective* V(c) is monotone moving away from ψ̂.
+  - **Conjecture:** for the no-effects multinomial, the peak connected to the mode is the global one except near ties.
+- **Deferred:** the small toy check (continuation vs. global optimum). It's an implementation question, to be settled
+  when the branch solver is built.
+
+**Failures and aggregation:**
+- **[L]** A failed solve currently becomes a silent gap or NA, and `aggregate()` treats a gap as a zero contribution.
+  That means an effective π that varies with ψ ([R/branch-aggregate.R:100](R/branch-aggregate.R#L100);
+  [R/branch-traverse.R](R/branch-traverse.R) ~L257, ~L521).
+- **[P]** Record each gap as either "trimmed (negligible)" or "failed". A failure inside the range that matters is an
+  error.
+- **[P]** Probe/sieve keep only legitimate discards: failed measurement (now an error) and an error-bounded negligibility
+  screen that still counts toward R. All shape-based rejections are deleted.
+  - **[O]** Confirm that the negligibility screen is acceptable under the no-thumb principle.
+
+**The IL curve [D]:**
+- Drop the concavity projection (LCM). This reverses commit 2b734db's default for the rework; `main` keeps it.
+- Drop the Hampel filter, for now.
+- Keep `smooth.spline()` **on the averaged IL curve only**; never smooth individual branches.
+- **[P]** Later: weight the spline by the Monte Carlo variance at each ψ.
+
+**[L] Legacy branch selection:**
+- **Envelope** ranks candidate solutions by observed ℓ ([R/branch-binder.R:255](R/branch-binder.R#L255)), which biases
+  the IL toward the profile likelihood. It also records an infeasible fallback
+  ([R/branch-traverse.R:457](R/branch-traverse.R#L457)).
+- **Continuation's rescue step** ranks the same way ([R/branch-traverse.R:478](R/branch-traverse.R#L478)).
+
+## 5. User interface
+
+- **[D] Hierarchical:** distribution × formula, e.g.
+  - `multinomial(y ~ 1)`
+  - `multinomial(y ~ age + sex)`
+  - `poisson(count ~ 0 + process + x, offset = log(t))`
+- **[D]** The design determines concavity, whether plugging in is exact, the expectation method and the flat
+  directions. Internally, intercept-only designs use the specialized no-effects numerics and oracles.
+- **[D]** An explicit list of supported combinations; anything outside it is refused.
+- **[P] Three ways in:**
+  - built-in families;
+  - a narrow `model_def()` contract, with `linear_in_data` required and checked by `check_model()`;
+  - a custom base for π, with verification.
+- **[P]** Numerical settings go in one package-owned `likelyr_control()`. There are no mode-locator hooks and no
+  rejection-reason menus.
+- **[P]** The spec-script/yaml convention moves to likelyr-simulations as part of the simulation harness.
+- **[D/P]** Every result prints and stores: π, the expectation method and its error control, the Monte Carlo error,
+  ESS and k̂.
+
+## 6. Scope
+
+- **[D] v1:** multinomial and Poisson, with intercept-only and fixed-effects designs.
+- **Later:** negative binomial ("at some point").
+- **[O]** Random effects: to be decided.
+
+## 7. Validation and process
+
+- **[D]** `v0-legacy` is tagged; work happens on the `rework` branch; one kind of change per commit.
+- **[P] Test oracles:**
+  - the J = 2 closed form;
+  - a degenerate ψ̂ ⇒ IL = profile likelihood;
+  - J = 3 quadrature;
+  - the no-effects enumeration;
+  - coverage simulations.
+- **[D]** Validation against legacy **must not expect the IL values to match**: π and the branch definition have both
+  changed.
+- **[P]** The real test of the no-thumb principle comes once the new solver exists: do correctly computed ILs come out
+  smooth and single-peaked on their own?
+- **[P] Build order:** contracts → branch numerics → sampler and weighted aggregation → probe/sieve → port the apps →
+  validate → freeze.
+
+## 8. Open items
+
+1. The default-π construction for regression, and whether it depends on how covariates are centered or scaled.
+2. The numerics of the sample-average estimand.
+3. Which π checks stop the run and which only warn; whether `verify_pi()` is mandatory for a custom base.
+4. Whether the negligibility screen in probe/sieve is acceptable under the no-thumb principle.
+5. Random effects in scope or not.
+6. Explicit sign-off on the [P] items, especially the three ways in, `likelyr_control()`, and moving the spec scripts
+   out of the package.
+7. Tests for the hand-derived results: ray monotonicity, the ordering result, the two-root enumeration.

@@ -11,3 +11,4 @@
 ^inst/hex$
 ^dev$
 ^CLAUDE\.md$
+^DESIGN-DECISIONS\.md$

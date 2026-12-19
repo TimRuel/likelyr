@@ -12,3 +12,6 @@
 ^dev$
 ^CLAUDE\.md$
 ^DESIGN-DECISIONS\.md$
+^CHANGELOG\.md$
+^NOTES-architecture\.md$
+^PLAN-thin-slice\.md$

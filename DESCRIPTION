@@ -20,7 +20,7 @@ Description:
     come from likelihood-ratio inversion. Every result reports the distribution
     of omega used, the Monte Carlo error, and sampling diagnostics.
 License: MIT + file LICENSE
-URL: https://github.com/TimRuel/likelyr, https://TimRuel.github.io/likelyr/
+URL: https://github.com/TimRuel/likelyr
 BugReports: https://github.com/TimRuel/likelyr/issues
 Depends:
     R (>= 4.1)

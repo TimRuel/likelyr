@@ -9,48 +9,23 @@ Authors@R:
       role = c("aut", "cre"),
       comment = c(ORCID = "0000-0002-1916-5003")
     )
-Description: 
-    A modular, extensible framework for computing integrated likelihoods
-    under a zero-score expectation (ZSE) parameterization for arbitrary statistical 
-    models and scalar parameters of interest. The package decomposes integrated likelihood
-    computation into reusable components: model specifications, parameter-of-interest (psi) 
-    mappings, ZSE parameter sampling, expected log-likelihood closures, constrained nuisance 
-    parameter optimization via augmented Lagrangians, branch maximization and expansion, and 
-    log-sum-exp averaging for Monte Carlo integral approximation. Includes a simulation 
-    engine for comparing integrated and profile likelihood estimators. Designed for research, 
-    teaching, and reproducible statistical methodology development.
+Description:
+    Computes integrated likelihoods for a scalar parameter of interest under
+    a zero-score expectation (ZSE) parameterization of the nuisance parameter.
+    For each point omega on the level set of the parameter of interest at its
+    estimate, a branch maximizes the expected log-likelihood under omega
+    subject to the parameter of interest taking a given value; the integrated
+    likelihood averages these branches over an explicitly stated distribution
+    of omega, using self-normalized importance weights. Confidence intervals
+    come from likelihood-ratio inversion. Every result reports the distribution
+    of omega used, the Monte Carlo error, and sampling diagnostics.
 License: MIT + file LICENSE
 URL: https://github.com/TimRuel/likelyr, https://TimRuel.github.io/likelyr/
 BugReports: https://github.com/TimRuel/likelyr/issues
 Depends:
     R (>= 4.1)
-Imports:
-    stats,
-    dplyr,
-    tibble,
-    purrr,
-    ggplot2,
-    rlang,
-    nloptr,
-    foreach,
-    future,
-    matrixStats,
-    methods,
-    colorspace,
-    digest,
-    doFuture,
-    ggnewscale,
-    ggrepel,
-    kableExtra,
-    scales,
-    tidyr,
-    yaml,
-    sets
 Suggests:
-    rmarkdown,
-    testthat (>= 3.0.0),
-    pkgdown,
-    parallel
+    testthat (>= 3.0.0)
 Encoding: UTF-8
 LazyData: true
 Roxygen: list(markdown = TRUE)

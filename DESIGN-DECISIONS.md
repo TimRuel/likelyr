@@ -1,4 +1,4 @@
-# likelyr rework: decisions and open items (as of 2026-12-13)
+# likelyr rework: decisions and open items (as of 2026-12-20)
 
 Raw material for DESIGN.md. Every decision so far, organized by layer.
 
@@ -150,11 +150,36 @@ Raw material for DESIGN.md. Every decision so far, organized by layer.
   - built-in families;
   - a narrow `model_def()` contract, with `linear_in_data` required and checked by `check_model()`;
   - a custom base for π, with verification.
-- **[P]** Numerical settings go in one package-owned `likelyr_control()`. There are no mode-locator hooks and no
+- **[D] One call with four arguments** (2026-12-20):
+  `likelyr(model = , estimand = , pi = , control = )`.
+  - `model`: a family object, e.g. `multinomial(species ~ 1, data = birds)`.
+  - `estimand`: an estimand object, e.g. `entropy()`.
+  - `pi`: optional for built-in families (the default is used and printed); required for a custom `model_def()`.
+  - `control`: numerics only.
+  - Only `model`, `estimand` and `pi` can change the estimand. Nothing in `control` can.
+- **[D] The legacy `model_spec() |> add(...)` chain is dropped.** How its eight components map:
+  `parameter` + `likelihood` → the family; `estimand` → the estimand constructor; `sampler` → split into π (stated
+  by the user) and q (owned by the package); `traversal`, `solver`, `execution` → `likelyr_control()`; `name` →
+  generated. Reasons: validation happens all at once in a single call; it matches the familiar `glm()` pattern; four
+  named arguments make every new input a visible design decision (the chain grew to ~55 arguments).
+- **[D] Components are first-class objects:** `multinomial()`, `entropy()`, `dirichlet()`,
+  `level_set_conditioned()` and `likelyr_control()` each return a standalone object that can be printed and checked.
+  Swapping one piece: `update(fit, estimand = simpson())`.
+- **[D]** Numerical settings go in one package-owned `likelyr_control()`. There are no mode-locator hooks and no
   rejection-reason menus.
-- **[P]** The spec-script/yaml convention moves to likelyr-simulations as part of the simulation harness.
-- **[D/P]** Every result prints and stores: π, the expectation method and its error control, the Monte Carlo error,
-  ESS and k̂.
+- **[D]** The spec-script/yaml convention moves to likelyr-simulations as part of the simulation harness.
+- **[D] Counted-data input:** `multinomial(counts = c(wren = 25, robin = 18, ...))` alongside the formula form.
+- **[D] The profile likelihood is always computed alongside the IL** and shown in the same printout. It is the branch
+  at ω = θ̂, needs no π, and has no Monte Carlo error.
+- **[D] Accessors follow R conventions:** `print`, `confint(fit, which =, level =)`, `coef`, `plot` (both curves,
+  relative to their maxima, with the cutoff line), `as.data.frame` (one row per grid point: psi, log_il, il_se,
+  log_pl), `diagnostics` (ESS(ψ), k̂(ψ), weights, π summary), `update`. A union-of-intervals CI is returned as
+  several rows.
+- **[D] Default ψ grid:** chosen automatically (e.g. the profile CI, widened) and overridable through `control`.
+- **[D/P]** Every result prints and stores: π (marked when it is the default) with an interpretable summary, the
+  expectation method and its error control, the Monte Carlo error, ESS and k̂.
+- **Errors, not silent choices:** ψ̂ where ∇ψ = 0 (e.g. entropy at log J); a covariate model with an estimand that
+  doesn't say whether it's at a reference point or averaged over the sample.
 
 ## 6. Scope
 
@@ -185,6 +210,6 @@ Raw material for DESIGN.md. Every decision so far, organized by layer.
 3. Which π checks stop the run and which only warn; whether `verify_pi()` is mandatory for a custom base.
 4. Whether the negligibility screen in probe/sieve is acceptable under the no-thumb principle.
 5. Random effects in scope or not.
-6. Explicit sign-off on the [P] items, especially the three ways in, `likelyr_control()`, and moving the spec scripts
-   out of the package.
+6. Explicit sign-off on the remaining [P] items, especially the three ways in (`likelyr_control()` and moving the
+   spec scripts out were decided 2026-12-20).
 7. Tests for the hand-derived results: ray monotonicity, the ordering result, the two-root enumeration.

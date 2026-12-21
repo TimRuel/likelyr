@@ -150,35 +150,54 @@ Raw material for DESIGN.md. Every decision so far, organized by layer.
   - built-in families;
   - a narrow `model_def()` contract, with `linear_in_data` required and checked by `check_model()`;
   - a custom base for π, with verification.
-- **[D] An `experiment()` object, with profiling and integrating as separate operations on it** (2026-12-20;
-  replaces an earlier same-day decision for a single `likelyr()` call that computed everything):
+- **[D] An `experiment()` object; `profile()` and `integrate()` operate on it and store their results in it**
+  (2026-12-20; replaces an earlier same-day decision for a single `likelyr()` call that computed everything):
   ```r
-  ex <- experiment(dist = multinomial(counts = y), estimand = entropy())
-  pl <- profile(ex)                  # operation names still [O], see below
-  il <- integrate(ex, omega_dist)
+  ex <- experiment(
+    dist       = multinomial(counts = y),
+    estimand   = entropy(),
+    omega_dist = level_set_conditioned(dirichlet(1)),  # optional: the dist's default otherwise
+    control    = likelyr_control(...)                  # optional: grid, draws, seed, solver settings
+  )
+  ex <- profile(ex)
+  ex <- integrate(ex)
+  ex                     # the full record: every choice, plus the results computed so far
   ```
-  - `experiment(dist = , estimand = )` holds the distribution and the estimand, plus what is derived from them once
-    at construction: θ̂, ψ̂, the ∇ψ(θ̂) ≠ 0 check, the supported-combination check, and the ψ grid. Class
-    `likelyr_experiment`. Immutable: operations read it and return new objects.
+  - **The experiment is the complete record of the researcher's choices** (Tim): dist, estimand, ω distribution and
+    numerical settings are all choices that must be documented, so all live in the experiment. Also held, computed
+    once at construction: θ̂, ψ̂, the ∇ψ(θ̂) ≠ 0 check, the supported-combination check, the ψ grid. Class
+    `likelyr_experiment`.
+  - **Defaults are resolved at construction**, not inside an operation: a missing `omega_dist` becomes the dist's
+    default (marked as default), or an error if the dist has none (custom `model_def()`); a missing `control`
+    becomes the package defaults. The printed experiment always shows every choice in force.
+  - **Operations take no settings.** `profile()` and `integrate()` read everything from the experiment, so the
+    profile and the IL always use the same solver settings. `profile()` ignores `omega_dist`.
+  - **Results are stored in the experiment**, R-style: the operation returns an updated copy, assigned back
+    (`ex <- profile(ex)`). If an operation fails, the assignment doesn't happen and `ex` keeps its earlier results.
+    In a one-line pipe (`experiment(...) |> profile() |> integrate()`) a failure loses everything, so the
+    documentation recommends one line per expensive operation.
+  - **To change a choice, change the experiment:** `update(ex, omega_dist = ...)`. `update()` clears every stored
+    result the change makes stale, so results always match the experiment holding them.
+  - **The printout separates** the choices that define the estimand (dist, estimand, ω distribution) from the
+    numerics (grid, draws, seed, solver), and lists which results are present.
+  - **No `likelihood()` intermediate step** (Tim: everyone will understand that profile and integrate act on the
+    experiment's likelihood). **No wrapper** that runs both: it never makes sense to call both in one function.
   - **Name:** `experiment`, continuous with the legacy config (`config$experiment$distribution/model/estimand`).
     Not `model`: the object holds more than the model. Rejected: `likelyr`, `harness`, `workspace` (means the
     global environment in R), names containing "likelihood" (too long), and others. Documentation must say that
     "experiment" means the data-generating setup, not only a designed experiment.
   - `dist`: the argument for the distribution object (`multinomial()`, later Poisson, `model_def()`).
-  - **No wrapper that runs both.** Tim: it never makes sense to write a function that calls both profile and
-    integrate. Separate operations keep work: a failure while integrating never discards the profile.
-  - `omega_dist` is an argument of the integrate operation only. The profile needs no π, and the signatures show it.
+  - **Operation names `profile()` and `integrate()`.** `profile()` is a method on the existing `stats::profile`
+    generic. `integrate()` must not break `stats::integrate`: likelyr defines it as a generic whose default method
+    passes through to `stats::integrate`, so `integrate(f, 0, 1)` still works (users see a "masked from
+    package:stats" message on loading).
   - Only `dist`, `estimand` and `omega_dist` can change the estimand. Nothing in `control` can.
   - **Naming [D]:** π stays the notation in documents; in code it's `omega_dist` (class `likelyr_omega_dist`, file
     `omega-dist.R`). Not `pi`, which would mask R's constant and means nothing to users without the paper; not
     `prior`, which suggests Bayesian inference.
-  - **[O]** The operation names. Candidates: `profile()` (a method on the `stats::profile` generic) and
-    `integrate()` (a likelyr generic whose default passes through to `stats::integrate`, so ordinary
-    `integrate(f, 0, 1)` still works; users see a "masked from package:stats" message); or `pl()` / `il()`.
-    Tim wants the wording to show that the likelihood is what's being operated on.
-  - **[O]** Whether drawing ω is its own step (so a failed branch never discards the draws), and where `control`
-    goes (all at `experiment()`, or partly per operation, e.g. R and the seed for the draws).
-  - **[O]** How results are compared: e.g. `plot(pl, il)`; both share the experiment's grid by construction.
+  - **[O]** Whether drawing ω is its own operation (`ex <- draw(ex)` before `integrate()`), so that a failed branch
+    never discards the draws.
+  - **[O]** The name `likelyr_control()`, now that it holds the grid, draws and seed as well as solver settings.
 - **[D] The legacy `model_spec() |> add(...)` chain is dropped.** How its eight components map:
   `parameter` + `likelihood` → the distribution object; `estimand` → the estimand constructor; `sampler` → split
   into π (stated by the user) and q (owned by the package); `traversal`, `solver`, `execution` →
@@ -193,9 +212,10 @@ Raw material for DESIGN.md. Every decision so far, organized by layer.
 - **[D] Counted-data input:** `multinomial(counts = c(wren = 25, robin = 18, ...))` alongside the formula form.
 - **Superseded (2026-12-20):** "the profile is always computed alongside the IL in one fit". The profile is now its
   own operation. It is still the branch at ω = θ̂, needs no π, and has no Monte Carlo error.
-- **[D] Accessors follow R conventions**, now on each result separately: `print`, `confint(x, level =)`, `coef`,
-  `plot`, `as.data.frame` (one row per grid point), `diagnostics` for the IL (ESS(ψ), k̂(ψ), weights, π summary),
-  `update`. A union-of-intervals CI is returned as several rows.
+- **[D] Accessors follow R conventions**, on the experiment and covering whichever results it holds: `print`,
+  `confint(ex, which =, level =)`, `coef`, `plot` (all stored curves together), `as.data.frame` (one row per grid
+  point), `diagnostics` for the IL (ESS(ψ), k̂(ψ), weights, π summary), `update`. A union-of-intervals CI is returned
+  as several rows.
 - **[D] The ψ grid** is fixed when the experiment is built, so every operation uses the same grid. Overridable
   through `control`.
   - **[O]** The default grid. "The profile CI, widened" now needs a profile before the experiment exists; use

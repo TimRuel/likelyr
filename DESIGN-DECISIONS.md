@@ -208,7 +208,8 @@ Raw material for DESIGN.md. Every decision so far, organized by layer.
   Swapping one piece: `update(ex, estimand = simpson())`.
 - **[D]** Numerical settings go in one package-owned `likelyr_control()`. There are no mode-locator hooks and no
   rejection-reason menus.
-- **[D]** The spec-script/yaml convention moves to likelyr-simulations as part of the simulation harness.
+- **Reversed (2026-12-20):** "the spec-script/yaml convention moves to likelyr-simulations". Simulation and YAML
+  configuration are now part of the package; see §5a. Only cluster-specific execution stays in likelyr-simulations.
 - **[D] Counted-data input:** `multinomial(counts = c(wren = 25, robin = 18, ...))` alongside the formula form.
 - **Superseded (2026-12-20):** "the profile is always computed alongside the IL in one fit". The profile is now its
   own operation. It is still the branch at ω = θ̂, needs no π, and has no Monte Carlo error.
@@ -216,7 +217,7 @@ Raw material for DESIGN.md. Every decision so far, organized by layer.
   `confint(ex, which =, level =)`, `coef`, `plot` (all stored curves together), `as.data.frame` (one row per grid
   point), `diagnostics` for the IL (ESS(ψ), k̂(ψ), weights, π summary), `update`. A union-of-intervals CI is returned
   as several rows.
-- **[D] The ψ grid** is fixed when the experiment is built, so every operation uses the same grid. Overridable
+- **[D] The ψ grid** (refined in §5a: fixed per dataset) is fixed when the experiment is built, so every operation uses the same grid. Overridable
   through `control`.
   - **[O]** The default grid. "The profile CI, widened" now needs a profile before the experiment exists; use
     something else (e.g. the estimand range around ψ̂), or a quick coarse profile at construction.
@@ -224,6 +225,71 @@ Raw material for DESIGN.md. Every decision so far, organized by layer.
   expectation method and its error control, the Monte Carlo error, ESS and k̂.
 - **Errors, not silent choices:** ψ̂ where ∇ψ = 0 (e.g. entropy at log J); a covariate model with an estimand that
   doesn't say whether it's at a reference point or averaged over the sample.
+
+## 5a. Simulation and configuration (2026-12-20)
+
+Goal (Tim): simulate integrated likelihoods on generated data many times within an experiment, with the package
+accommodating it explicitly (the legacy package fitted one dataset at a time, so likelyr-simulations did it ad hoc),
+including YAML config files for documentation.
+
+**Decided:**
+- **[D] `experiment()` is the top level.** It holds the choices and either one-off results or a whole simulation
+  study. "Experiment" keeps its meaning from likelyr-simulations (`exp_vN`); no rename.
+- **[D] The iteration is the unit:** one dataset, profiled and/or integrated. Run standalone it is the one-off fit;
+  fed into `simulate()` it is one replicate.
+- **[D] Replicates are independent and self-contained.** The failure of one never fails the others.
+- **[D] YAML supports both** simulated experiments (a truth plus a sample size) and real-data experiments (the
+  config names the data).
+
+**Proposed:**
+- **[P] Verbs, keeping the "never call both" rule:** `simulate()` only generates the replicate datasets; the same
+  `profile()` and `integrate()` then act on every replicate:
+  ```r
+  ex <- experiment(dist = multinomial(theta = theta0, n = 60), estimand = entropy())
+  ex <- simulate(ex, nsim = 1000, seed = 1)
+  ex <- profile(ex)
+  ex <- integrate(ex)
+  summary(ex)        # coverage, bias, interval lengths, IL vs PL, finished/failed/missing counts
+  ```
+  A dist with a truth (`theta =`, `n =`) generates data; one with data (`counts =`, formula + data) is fitted
+  directly. The true ψ₀ = estimand(θ₀) is recorded for coverage.
+- **[P] Designs: an experiment is a design plus a list of cells.** Each cell is one setting with the simple
+  single-setting structure (dist with truth or data, estimand, ω distribution, control, replicates, results). An
+  experiment without a design is a design with one cell, so a one-off fit, one simulation setting and a full
+  factorial study run through the same code. Cells map one-to-one onto today's `sim_XX` (design types `single`,
+  `sequence`, `grid`, `points` carry over). Real-data designs list their data explicitly per cell (replacing the
+  dune spec's parsing of the row number out of `"sim_07"`).
+- **[P] Package vs. harness split:**
+  - **The package owns everything that can change a simulation's conclusions:** addressable replicates
+    (reproducible from the experiment plus its seed alone); seeds derived by the package as independent streams per
+    (cell, replicate, purpose), replacing the legacy offset arithmetic, whose sampler and data ranges overlap past
+    10,000 iterations; one documented per-replicate result file (results, or an error record with seeds and
+    message); collection that reports finished, failed and **missing** replicates, always shown in `summary()`
+    (silently missing or dropped replicates bias coverage: fail-loudly one level up); resume (skip finished
+    replicates).
+  - **The harness (likelyr-simulations) owns cluster specifics:** Slurm directives, modules, account/partition,
+    paths, array submission.
+  - **Interface:** `simulate(ex, ..., store = dir)` writes the experiment YAML and a manifest;
+    `run_replicate(dir, cell = k, i = 42)` is what one array task calls; `collect(dir)` reads results back into the
+    experiment. Inside a replicate, operations are saved as separate steps (the profile is written before
+    integration starts), so a failure in integration keeps the profile.
+  - Local runs (laptop, multi-core) use the same loop in-process via `future`. `future.batchtools` was considered
+    and not preferred: it needs a long-lived controlling R session, often on a login node.
+- **[P] Storage:** for simulations, summaries in memory and full fits (R × G branch matrices) on disk.
+- **[P] The package's YAML holds only the scientific record:** dist and truth or data source, estimand, ω
+  distribution, control, design, replicates, seed. Cluster paths and job settings go in a separate harness config.
+  Built-ins are referenced by name and parameters, so experiments must be declarative (no R closures with captured
+  state). A custom `model_def()` or custom ω base is R code and can't live in YAML; the YAML references an R file.
+- **[P] Constraints on code written now:** every distribution can generate data from a truth and a sample size
+  (part of the `model.R` contract); each operation's result can be saved and reloaded on its own (no references to
+  session-only state).
+- **Timing [P]:** designed now, built after the thin slice.
+
+**Open:**
+- **[O] The ψ grid in simulations.** "Fixed when the experiment is built" only works when the data is known then.
+  Options: fixed per dataset (at construction for a one-off, per replicate in a simulation; profile and IL still
+  share it within a dataset, and π still never depends on the ψ being evaluated, but average curves across
+  replicates are harder to plot), or one grid per simulation cell, placed around ψ₀.
 
 ## 6. Scope
 
@@ -254,6 +320,7 @@ Raw material for DESIGN.md. Every decision so far, organized by layer.
 3. Which π checks stop the run and which only warn; whether `verify_pi()` is mandatory for a custom base.
 4. Whether the negligibility screen in probe/sieve is acceptable under the no-thumb principle.
 5. Random effects in scope or not.
-6. Explicit sign-off on the remaining [P] items, especially the three ways in (`likelyr_control()` and moving the
-   spec scripts out were decided 2026-12-20).
+6. Explicit sign-off on the remaining [P] items, especially the three ways in and the simulation design (§5a).
 7. Tests for the hand-derived results: ray monotonicity, the ordering result, the two-root enumeration.
+8. The ψ grid in simulations: per replicate, or one per cell around ψ₀ (§5a).
+9. A separate `draw()` step before `integrate()`; the name `likelyr_control()`; the default ψ grid (§5).

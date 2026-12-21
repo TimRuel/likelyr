@@ -151,12 +151,16 @@ Raw material for DESIGN.md. Every decision so far, organized by layer.
   - a narrow `model_def()` contract, with `linear_in_data` required and checked by `check_model()`;
   - a custom base for π, with verification.
 - **[D] One call with four arguments** (2026-12-20):
-  `likelyr(model = , estimand = , pi = , control = )`.
+  `likelyr(model = , estimand = , omega_dist = , control = )`.
   - `model`: a family object, e.g. `multinomial(species ~ 1, data = birds)`.
   - `estimand`: an estimand object, e.g. `entropy()`.
-  - `pi`: optional for built-in families (the default is used and printed); required for a custom `model_def()`.
+  - `omega_dist`: π, the distribution of ω. Optional for built-in families (the default is used and printed);
+    required for a custom `model_def()`.
   - `control`: numerics only.
-  - Only `model`, `estimand` and `pi` can change the estimand. Nothing in `control` can.
+  - Only `model`, `estimand` and `omega_dist` can change the estimand. Nothing in `control` can.
+  - **Naming [D]:** π stays the notation in documents; in code it's `omega_dist` (class `likelyr_omega_dist`, file
+    `omega-dist.R`). Not `pi`, which would mask R's constant inside `likelyr()` and means nothing to users without
+    the paper; not `prior`, which suggests Bayesian inference.
 - **[D] The legacy `model_spec() |> add(...)` chain is dropped.** How its eight components map:
   `parameter` + `likelihood` → the family; `estimand` → the estimand constructor; `sampler` → split into π (stated
   by the user) and q (owned by the package); `traversal`, `solver`, `execution` → `likelyr_control()`; `name` →

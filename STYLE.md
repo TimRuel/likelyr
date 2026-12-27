@@ -58,6 +58,21 @@ guarantees, and how it fails. End with `Guarantees:` / `Fails loudly:` lines whe
 5. No commented-out code. Git keeps the history.
 6. One TODO form: `# TODO: ...`.
 
+## Validation
+
+Checks live in helper functions, next to the thing they check, not inline in the function that uses them. Only a
+check that belongs to one function alone stays inline.
+
+- **`validate_<thing>(x)`** checks an object **by itself**. It lives in the object's file and runs in the object's
+  constructor, so an invalid object can't exist.
+- **`check_<thing>(x, context)`** checks an object **against something else** (e.g. an estimand against a model). It
+  runs where both exist, typically `experiment()`.
+- No dot prefix (`validate_model()`, not `.validate_model()`): in a package, unexported functions are internal anyway.
+- Small assertion helpers in `utils.R` cover the repeated patterns (`check_string()`, `check_function()`,
+  `check_count()`, ...). Each takes the argument's name (`arg = "name"`) so its message names the argument and
+  what it got.
+- Validators return their input invisibly on success and stop otherwise.
+
 ## Error messages
 
 Every check fails loudly (no `tryCatch(..., NULL)`, no `-Inf` or `NA` standing in for a failure). Each message

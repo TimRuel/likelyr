@@ -66,8 +66,9 @@ Raw material for DESIGN.md. Every decision so far, organized by layer.
 - The result always records the expectation method and its error control.
 - E_ω is taken **conditional on the covariates**: X is held fixed and only Y is averaged over.
 
-**Estimands with covariates [D]:** both kinds are kept for now.
-- **At a reference point**, e.g. `simpson(at = x0)`.
+**Estimands with covariates [D]:** both kinds are kept for now. Since there are no built-in estimands (§5), the user
+writes either kind inside their own ψ.
+- **At a reference point**, e.g. Simpson's index of the category probabilities at a fixed x₀.
 - **Averaged over the sample:** the marginal, purer estimand.
   - **[O]** Its numerics. It previously caused heavy numerical problems and slowdowns.
 
@@ -99,9 +100,9 @@ Raw material for DESIGN.md. Every decision so far, organized by layer.
 **Branch solving:**
 - **[P]** Find the distinct peaks at a few ψ values, follow each by continuation, and at each ψ keep the path with the
   highest E_ω[ℓ].
-- **[P]** Estimands declare a shape (linear, quasi-convex, quasi-concave, unknown) and families declare concavity.
-  Plain continuation is used on sides proven to have a single optimum; peak-following elsewhere and whenever the
-  shape is "unknown".
+- **[D] (2026-12-27)** An estimand may declare a shape through `estimand(shape = )`; the default is "unknown", and a
+  declared shape is spot-checked (§5). Families declare concavity [P]. Plain continuation is used on sides proven to
+  have a single optimum; peak-following elsewhere and whenever the shape is "unknown".
 - **Hand-derived, still to be tested:**
   - **Risk condition:** the optimum is unique if f is concave and the far-side region is convex. So: linear ψ, no
     risk; entropy, risk on the low side only; Simpson, on the high side only; non-concave models, on both sides.
@@ -145,7 +146,37 @@ Raw material for DESIGN.md. Every decision so far, organized by layer.
   - `poisson(count ~ 0 + process + x, offset = log(t))`
 - **[D]** The design determines concavity, whether plugging in is exact, the expectation method and the flat
   directions. Internally, intercept-only designs use the specialized no-effects numerics and oracles.
-- **[D]** An explicit list of supported combinations; anything outside it is refused.
+- **Superseded (2026-12-27):** "an explicit list of supported model × estimand combinations". With user-defined
+  estimands, support is decided by **property checks** (below), not by a list.
+- **[D] No built-in estimands** (2026-12-27, Tim: estimands are user-specific; the package is general purpose; models
+  like the multinomial are fine to build in, estimands are not). Entropy, Simpson etc. appear only in examples,
+  vignettes and tests. Not even thin presets: the general path is the only path, so it is exercised from the start.
+- **[D] `estimand(psi, grad = NULL, name, shape = "unknown")` is the single way in.**
+  - `psi`: a function of one argument `theta` returning one finite number. `theta` is the model's parameter **in the
+    form the model documents** (multinomial: the probability vector; each model's help page must say exactly what
+    `theta` is; this is now part of the model contract). It must be deterministic, depend only on `theta`
+    (constants such as x₀ are written inside it or next to it in the project's R file), and handle the edges of the
+    parameter space (e.g. 0·log 0 = 0 for the multinomial).
+  - `grad`: `NULL` → numerical gradient; or a user function of `theta`. A supplied gradient is checked against the
+    numerical one at several points and a mismatch is an **error** (∇ψ enters the branch constraints and the ω
+    weights through −log‖∇ψ‖). For constrained parameters (the simplex) the user gives the gradient of the formula
+    as written; the package handles the constraint.
+  - `name`: required, non-empty; used in printouts, results and the YAML.
+  - `shape`: `"unknown"` (default), `"linear"`, `"quasi_concave"`, `"quasi_convex"`. A solver hint only: it can't
+    change the estimand's definition, but a wrong declaration could make the solver miss the global optimum
+    silently. So a declared shape is **spot-checked** on random pairs (e.g. quasi-concave:
+    ψ(λa + (1−λ)b) ≥ min(ψ(a), ψ(b))); a violation is an error. The check can only refute, hence the safe default.
+  - **Checks in `estimand()`:** `psi` is a function of exactly one argument; `grad` is `NULL` or a function; `name`
+    is a non-empty string; `shape` is one of the four values.
+  - **Checks in `experiment()`** (once the model is known): ψ(θ̂) is one finite number; ψ is deterministic (two
+    calls agree); ψ is finite at points around θ̂ and at the edges of the parameter space; a supplied gradient
+    matches the numerical one; ∇ψ(θ̂) ≠ 0; a declared shape survives the spot check. Each failure names the check
+    and the θ.
+  - **Returns** class `likelyr_estimand`: `psi`, `grad`, `name`, `shape`, and the gradient's source.
+  - **Not arguments:** the range of ψ (for the default grid; computed numerically later or supplied via the grid
+    [O]) and the sampler's centre ([O], §8).
+  - **Usable in practice** = passes these checks **and** the sampler can verify it covers the level set (each ray
+    from the centre crosses {ψ = ψ̂} exactly once, checked at run time; failure stops loudly).
 - **[P] Three ways in:**
   - built-in families;
   - a narrow `model_def()` contract, with `linear_in_data` required and checked by `check_model()`;
@@ -156,7 +187,7 @@ Raw material for DESIGN.md. Every decision so far, organized by layer.
   ```r
   ex <- experiment(
     model      = multinomial(counts = y),
-    estimand   = entropy(),
+    estimand   = H,   # H <- estimand(psi = function(theta) ..., name = "entropy")
     omega_dist = level_set_conditioned(dirichlet(1)),  # optional: the model's default otherwise
     control    = likelyr_control(...)                  # optional: grid, draws, seed, solver settings
   )
@@ -223,9 +254,9 @@ Raw material for DESIGN.md. Every decision so far, organized by layer.
   into π (stated by the user) and q (owned by the package); `traversal`, `solver`, `execution` →
   `likelyr_control()`; `name` → generated. Reasons: validation happens all at once when the experiment is built;
   a few named arguments make every new input a visible design decision (the chain grew to ~55 arguments).
-- **[D] Components are first-class objects:** `multinomial()`, `entropy()`, `dirichlet()`,
+- **[D] Components are first-class objects:** `multinomial()`, `estimand()`, `dirichlet()`,
   `level_set_conditioned()` and `likelyr_control()` each return a standalone object that can be printed and checked.
-  Swapping one piece: `update(ex, estimand = simpson())`.
+  Swapping one piece: `update(ex, estimand = S)`.
 - **[D]** Numerical settings go in one package-owned `likelyr_control()`. There are no mode-locator hooks and no
   rejection-reason menus.
 - **Reversed (2026-12-20):** "the spec-script/yaml convention moves to likelyr-simulations". Simulation and YAML
@@ -243,8 +274,7 @@ Raw material for DESIGN.md. Every decision so far, organized by layer.
     something else (e.g. the estimand range around ψ̂), or a quick coarse profile at construction.
 - **[D/P]** Every result prints and stores: π (marked when it is the default) with an interpretable summary, the
   expectation method and its error control, the Monte Carlo error, ESS and k̂.
-- **Errors, not silent choices:** ψ̂ where ∇ψ = 0 (e.g. entropy at log J); a covariate model with an estimand that
-  doesn't say whether it's at a reference point or averaged over the sample.
+- **Errors, not silent choices:** ψ̂ where ∇ψ = 0 (e.g. entropy at log J); any failed estimand check (above).
 
 ## 5a. Simulation and configuration (2026-12-20)
 
@@ -265,7 +295,7 @@ including YAML config files for documentation.
 - **[P] Verbs, keeping the "never call both" rule:** `simulate()` only generates the replicate datasets; the same
   `profile()` and `integrate()` then act on every replicate:
   ```r
-  ex <- experiment(model = multinomial(theta = theta0, n = 60), estimand = entropy())
+  ex <- experiment(model = multinomial(theta = theta0, n = 60), estimand = H)
   ex <- simulate(ex, nsim = 1000, seed = 1)
   Lp <- profile(L(ex))       # one profile likelihood per replicate
   Li <- integrate(L(ex))     # one integrated likelihood per replicate
@@ -303,7 +333,20 @@ including YAML config files for documentation.
 - **[P] The package's YAML holds only the scientific record:** model and truth or data source, estimand, ω
   distribution, control, design, replicates, seed. Cluster paths and job settings go in a separate harness config.
   Built-ins are referenced by name and parameters, so experiments must be declarative (no R closures with captured
-  state). A custom `model_def()` or custom ω base is R code and can't live in YAML; the YAML references an R file.
+  state).
+- **[D] User code is referenced, never embedded** (2026-12-27; Tim: code in YAML is clunky, and it's generally
+  considered poor practice). The YAML names functions; the code lives in one project R file:
+  ```yaml
+  code: estimands.R        # the project's R file of user code
+  estimand:
+    name: entropy
+    psi: entropy_psi       # a function defined in estimands.R
+  ```
+  This covers every kind of user code: estimands (and their gradients), custom `model_def()`, custom ω bases. When an
+  experiment runs from a config (or is written with `write_experiment()`), the package **copies the R file into the
+  run's output and stores its hash**, so results carry exactly the code that produced them and drift is detectable.
+  Rejected: expression strings and whole functions embedded as YAML text. Docs: don't run configs from untrusted
+  sources (the package sources the referenced file).
 - **[P] Constraints on code written now:** every distribution can generate data from a truth and a sample size
   (part of the `model.R` contract); each operation's result can be saved and reloaded on its own (no references to
   session-only state).
@@ -345,6 +388,10 @@ including YAML config files for documentation.
 4. Whether the negligibility screen in probe/sieve is acceptable under the no-thumb principle.
 5. Random effects in scope or not.
 6. Explicit sign-off on the remaining [P] items, especially the three ways in and the simulation design (§5a).
-7. Tests for the hand-derived results: ray monotonicity, the ordering result, the two-root enumeration.
+7. Tests for the hand-derived results: ray monotonicity, the ordering result, the two-root enumeration. With no
+   built-in estimands, these entropy/Simpson results live in **tests**, as oracles for the general machinery.
 8. The ψ grid in simulations: per replicate, or one per cell around ψ₀ (§5a).
 9. A separate `draw()` step before `integrate()`; the name `likelyr_control()`; the default ψ grid (§5).
+10. **The sampler's centre for an arbitrary ψ:** a point from which every ray crosses {ψ = ψ̂} exactly once. Hand-
+    derived for entropy/Simpson (the uniform point); unknown in general. The thin slice uses the uniform point.
+11. The range of ψ for an arbitrary estimand (needed for a default grid).

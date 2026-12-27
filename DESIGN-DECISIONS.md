@@ -155,9 +155,9 @@ Raw material for DESIGN.md. Every decision so far, organized by layer.
   and then a version where `profile(ex)` returned the experiment):
   ```r
   ex <- experiment(
-    dist       = multinomial(counts = y),
+    model      = multinomial(counts = y),
     estimand   = entropy(),
-    omega_dist = level_set_conditioned(dirichlet(1)),  # optional: the dist's default otherwise
+    omega_dist = level_set_conditioned(dirichlet(1)),  # optional: the model's default otherwise
     control    = likelyr_control(...)                  # optional: grid, draws, seed, solver settings
   )
   Lp <- profile(L(ex))     # the profile likelihood:    a function of ψ
@@ -165,12 +165,12 @@ Raw material for DESIGN.md. Every decision so far, organized by layer.
   ex <- record(ex, Lp, Li) # optional: file them in the experiment
   ex                       # the full record: every choice, plus the results recorded so far
   ```
-  - **The experiment is the complete record of the researcher's choices** (Tim): dist, estimand, ω distribution and
+  - **The experiment is the complete record of the researcher's choices** (Tim): model, estimand, ω distribution and
     numerical settings are all choices that must be documented, so all live in the experiment. Also held, computed
     once at construction: θ̂, ψ̂, the ∇ψ(θ̂) ≠ 0 check, the supported-combination check, the ψ grid. Class
     `likelyr_experiment`.
-  - **Defaults are resolved at construction**, not inside an operation: a missing `omega_dist` becomes the dist's
-    default (marked as default), or an error if the dist has none (custom `model_def()`); a missing `control`
+  - **Defaults are resolved at construction**, not inside an operation: a missing `omega_dist` becomes the model's
+    default (marked as default), or an error if the model has none (custom `model_def()`); a missing `control`
     becomes the package defaults. The printed experiment always shows every choice in force.
   - **[D] `L(ex)` is the likelihood function** (Tim: the code should show that the likelihood, not the experiment,
     is what's profiled and integrated). It returns a callable function of the full parameter θ, class
@@ -195,7 +195,7 @@ Raw material for DESIGN.md. Every decision so far, organized by layer.
   - **Modularity:** each operation returns a new object, so a failure in `integrate()` never touches `Lp` or `ex`.
   - **To change a choice, change the experiment:** `update(ex, omega_dist = ...)`. `update()` clears every stored
     result the change makes stale, so results always match the experiment holding them.
-  - **The printout separates** the choices that define the estimand (dist, estimand, ω distribution) from the
+  - **The printout separates** the choices that define the estimand (model, estimand, ω distribution) from the
     numerics (grid, draws, seed, solver), and lists which results are present.
   - **Superseded (2026-12-27):** "no `likelihood()` intermediate step". `L()` is that step, one character long.
     **[D] No wrapper** that runs both: it never makes sense to call both in one function.
@@ -203,12 +203,15 @@ Raw material for DESIGN.md. Every decision so far, organized by layer.
     Not `model`: the object holds more than the model. Rejected: `likelyr`, `harness`, `workspace` (means the
     global environment in R), names containing "likelihood" (too long), and others. Documentation must say that
     "experiment" means the data-generating setup, not only a designed experiment.
-  - `dist`: the argument for the distribution object (`multinomial()`, later Poisson, `model_def()`).
+  - **[D] `model`** (2026-12-27; was `dist`): the argument for the model object (`multinomial()`, later Poisson,
+    `model_def()`). It holds distribution × formula × data, i.e. a model, not only a distribution; it avoids two
+    "dist" arguments with different meanings next to `omega_dist`; it matches `model_def()`, `check_model()` and
+    `model.R`. (The experiment object itself is still not called `model`: it holds more than the model.)
   - **Operation names `profile()` and `integrate()`.** `profile()` is a method on the existing `stats::profile`
     generic. `integrate()` must not break `stats::integrate`: likelyr defines it as a generic whose default method
     passes through to `stats::integrate`, so `integrate(f, 0, 1)` still works (users see a "masked from
     package:stats" message on loading).
-  - Only `dist`, `estimand` and `omega_dist` can change the estimand. Nothing in `control` can.
+  - Only `model`, `estimand` and `omega_dist` can change the estimand. Nothing in `control` can.
   - **Naming [D]:** π stays the notation in documents; in code it's `omega_dist` (class `likelyr_omega_dist`, file
     `omega-dist.R`). Not `pi`, which would mask R's constant and means nothing to users without the paper; not
     `prior`, which suggests Bayesian inference.
@@ -262,7 +265,7 @@ including YAML config files for documentation.
 - **[P] Verbs, keeping the "never call both" rule:** `simulate()` only generates the replicate datasets; the same
   `profile()` and `integrate()` then act on every replicate:
   ```r
-  ex <- experiment(dist = multinomial(theta = theta0, n = 60), estimand = entropy())
+  ex <- experiment(model = multinomial(theta = theta0, n = 60), estimand = entropy())
   ex <- simulate(ex, nsim = 1000, seed = 1)
   Lp <- profile(L(ex))       # one profile likelihood per replicate
   Li <- integrate(L(ex))     # one integrated likelihood per replicate
@@ -272,10 +275,10 @@ including YAML config files for documentation.
   **[O] (2026-12-27)** With the `L()` / `record()` design, `L(ex)` on a simulated experiment must stand for the
   collection of replicate likelihoods, and `profile()` / `integrate()` return collections. How that interacts with
   per-replicate cluster jobs (`run_replicate()`) and per-replicate failure records needs working out.
-  A dist with a truth (`theta =`, `n =`) generates data; one with data (`counts =`, formula + data) is fitted
+  A model with a truth (`theta =`, `n =`) generates data; one with data (`counts =`, formula + data) is fitted
   directly. The true ψ₀ = estimand(θ₀) is recorded for coverage.
 - **[P] Designs: an experiment is a design plus a list of cells.** Each cell is one setting with the simple
-  single-setting structure (dist with truth or data, estimand, ω distribution, control, replicates, results). An
+  single-setting structure (model with truth or data, estimand, ω distribution, control, replicates, results). An
   experiment without a design is a design with one cell, so a one-off fit, one simulation setting and a full
   factorial study run through the same code. Cells map one-to-one onto today's `sim_XX` (design types `single`,
   `sequence`, `grid`, `points` carry over). Real-data designs list their data explicitly per cell (replacing the
@@ -297,7 +300,7 @@ including YAML config files for documentation.
   - Local runs (laptop, multi-core) use the same loop in-process via `future`. `future.batchtools` was considered
     and not preferred: it needs a long-lived controlling R session, often on a login node.
 - **[P] Storage:** for simulations, summaries in memory and full fits (R × G branch matrices) on disk.
-- **[P] The package's YAML holds only the scientific record:** dist and truth or data source, estimand, ω
+- **[P] The package's YAML holds only the scientific record:** model and truth or data source, estimand, ω
   distribution, control, design, replicates, seed. Cluster paths and job settings go in a separate harness config.
   Built-ins are referenced by name and parameters, so experiments must be declarative (no R closures with captured
   state). A custom `model_def()` or custom ω base is R code and can't live in YAML; the YAML references an R file.

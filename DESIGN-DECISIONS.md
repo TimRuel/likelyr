@@ -150,8 +150,9 @@ Raw material for DESIGN.md. Every decision so far, organized by layer.
   - built-in families;
   - a narrow `model_def()` contract, with `linear_in_data` required and checked by `check_model()`;
   - a custom base for π, with verification.
-- **[D] An `experiment()` object; `profile()` and `integrate()` operate on it and store their results in it**
-  (2026-12-20; replaces an earlier same-day decision for a single `likelyr()` call that computed everything):
+- **[D] An `experiment()` object; `profile()` and `integrate()` operate on its likelihood `L(ex)`; `record()` files
+  the results in it** (2026-12-20, revised 2026-12-27; replaces a single `likelyr()` call that computed everything,
+  and then a version where `profile(ex)` returned the experiment):
   ```r
   ex <- experiment(
     dist       = multinomial(counts = y),
@@ -159,9 +160,10 @@ Raw material for DESIGN.md. Every decision so far, organized by layer.
     omega_dist = level_set_conditioned(dirichlet(1)),  # optional: the dist's default otherwise
     control    = likelyr_control(...)                  # optional: grid, draws, seed, solver settings
   )
-  ex <- profile(ex)
-  ex <- integrate(ex)
-  ex                     # the full record: every choice, plus the results computed so far
+  Lp <- profile(L(ex))     # the profile likelihood:    a function of ψ
+  Li <- integrate(L(ex))   # the integrated likelihood: a function of ψ
+  ex <- record(ex, Lp, Li) # optional: file them in the experiment
+  ex                       # the full record: every choice, plus the results recorded so far
   ```
   - **The experiment is the complete record of the researcher's choices** (Tim): dist, estimand, ω distribution and
     numerical settings are all choices that must be documented, so all live in the experiment. Also held, computed
@@ -170,18 +172,33 @@ Raw material for DESIGN.md. Every decision so far, organized by layer.
   - **Defaults are resolved at construction**, not inside an operation: a missing `omega_dist` becomes the dist's
     default (marked as default), or an error if the dist has none (custom `model_def()`); a missing `control`
     becomes the package defaults. The printed experiment always shows every choice in force.
-  - **Operations take no settings.** `profile()` and `integrate()` read everything from the experiment, so the
+  - **[D] `L(ex)` is the likelihood function** (Tim: the code should show that the likelihood, not the experiment,
+    is what's profiled and integrated). It returns a callable function of the full parameter θ, class
+    `likelyr_likelihood`, with a copy of the experiment attached: `L(ex)(theta)` gives L(θ; y),
+    `L(ex)(theta, log = TRUE)` gives log L (as in `dnorm()`). It prints the model, data size, estimand and ψ̂. It is
+    created on demand and never stored in the experiment (experiments hold no session-only closures). It holds a
+    copy of the experiment as it was when `L()` was called, so the documented form takes it fresh each time:
+    `integrate(L(ex))`.
+  - **[D] `profile()` and `integrate()` take a likelihood and return a likelihood of ψ**: `Lp` and `Li` are callable
+    functions of ψ (`Li(1.2, log = TRUE)`), classes for profile and integrated results, each with its experiment
+    attached, so each result alone is a complete record of how it was made. The code, the types and the math line
+    up: L, L_P and L_I are all likelihoods.
+  - **[D] `profile(ex)` / `integrate(ex)` on an experiment are errors** whose message points to `profile(L(ex))` /
+    `integrate(L(ex))`, so code always says what is being operated on.
+  - **Operations take no settings.** They read everything from the experiment attached to the likelihood, so the
     profile and the IL always use the same solver settings. `profile()` ignores `omega_dist`.
-  - **Results are stored in the experiment**, R-style: the operation returns an updated copy, assigned back
-    (`ex <- profile(ex)`). If an operation fails, the assignment doesn't happen and `ex` keeps its earlier results.
-    In a one-line pipe (`experiment(...) |> profile() |> integrate()`) a failure loses everything, so the
-    documentation recommends one line per expensive operation.
+  - **[D] `record(ex, ...)` files results in the experiment** (optional). It checks that each result came from this
+    experiment (same data, choices and grid) and fails loudly if not; it refuses to overwrite an existing result
+    unless `replace = TRUE`; it accepts any combination of results. Not `update()`: that changes choices and clears
+    results, and one verb with both meanings would be ambiguous. Exploring at the console, `Lp` and `Li` can simply
+    be kept as objects (`plot(Lp, Li)`, which also checks they share an experiment).
+  - **Modularity:** each operation returns a new object, so a failure in `integrate()` never touches `Lp` or `ex`.
   - **To change a choice, change the experiment:** `update(ex, omega_dist = ...)`. `update()` clears every stored
     result the change makes stale, so results always match the experiment holding them.
   - **The printout separates** the choices that define the estimand (dist, estimand, ω distribution) from the
     numerics (grid, draws, seed, solver), and lists which results are present.
-  - **No `likelihood()` intermediate step** (Tim: everyone will understand that profile and integrate act on the
-    experiment's likelihood). **No wrapper** that runs both: it never makes sense to call both in one function.
+  - **Superseded (2026-12-27):** "no `likelihood()` intermediate step". `L()` is that step, one character long.
+    **[D] No wrapper** that runs both: it never makes sense to call both in one function.
   - **Name:** `experiment`, continuous with the legacy config (`config$experiment$distribution/model/estimand`).
     Not `model`: the object holds more than the model. Rejected: `likelyr`, `harness`, `workspace` (means the
     global environment in R), names containing "likelihood" (too long), and others. Documentation must say that
@@ -213,8 +230,8 @@ Raw material for DESIGN.md. Every decision so far, organized by layer.
 - **[D] Counted-data input:** `multinomial(counts = c(wren = 25, robin = 18, ...))` alongside the formula form.
 - **Superseded (2026-12-20):** "the profile is always computed alongside the IL in one fit". The profile is now its
   own operation. It is still the branch at ω = θ̂, needs no π, and has no Monte Carlo error.
-- **[D] Accessors follow R conventions**, on the experiment and covering whichever results it holds: `print`,
-  `confint(ex, which =, level =)`, `coef`, `plot` (all stored curves together), `as.data.frame` (one row per grid
+- **[D] Accessors follow R conventions**, on result objects (`Lp`, `Li`) and on the experiment, covering whichever
+  results it has recorded: `print`, `confint(x, which =, level =)`, `coef`, `plot` (several curves together), `as.data.frame` (one row per grid
   point), `diagnostics` for the IL (ESS(ψ), k̂(ψ), weights, π summary), `update`. A union-of-intervals CI is returned
   as several rows.
 - **[D] The ψ grid** (refined in §5a: fixed per dataset) is fixed when the experiment is built, so every operation uses the same grid. Overridable
@@ -247,10 +264,14 @@ including YAML config files for documentation.
   ```r
   ex <- experiment(dist = multinomial(theta = theta0, n = 60), estimand = entropy())
   ex <- simulate(ex, nsim = 1000, seed = 1)
-  ex <- profile(ex)
-  ex <- integrate(ex)
+  Lp <- profile(L(ex))       # one profile likelihood per replicate
+  Li <- integrate(L(ex))     # one integrated likelihood per replicate
+  ex <- record(ex, Lp, Li)
   summary(ex)        # coverage, bias, interval lengths, IL vs PL, finished/failed/missing counts
   ```
+  **[O] (2026-12-27)** With the `L()` / `record()` design, `L(ex)` on a simulated experiment must stand for the
+  collection of replicate likelihoods, and `profile()` / `integrate()` return collections. How that interacts with
+  per-replicate cluster jobs (`run_replicate()`) and per-replicate failure records needs working out.
   A dist with a truth (`theta =`, `n =`) generates data; one with data (`counts =`, formula + data) is fitted
   directly. The true ψ₀ = estimand(θ₀) is recorded for coverage.
 - **[P] Designs: an experiment is a design plus a list of cells.** Each cell is one setting with the simple

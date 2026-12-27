@@ -47,6 +47,33 @@ Raw material for DESIGN.md. Every decision so far, organized by layer.
 - **Default π:** built-in families only; a custom `model_def()` has no default. Defaults may depend on the data.
 - **Rule:** π may depend on the data, including ψ̂, but **never on the ψ being evaluated**. One set of ω's and weights
   is shared across the whole ψ grid.
+- **[D] Full support (2026-12-27, Tim):** in theory the entire level set Ω_ψ̂ must be possible to sample from. π must
+  have positive density at every point of the level set. Guaranteed by construction: π ∝ p(ω)/‖∇ψ(ω)‖ on the level
+  set, so a base with positive density on the whole parameter space gives a full-support π (∇ψ is finite, and
+  ∇ψ(θ̂) = 0 already stops the run). Enforced by:
+  - base constructors accept only full-support bases (no truncated, point-mass or partial-support bases;
+    Dirichlet(α) needs α > 0);
+  - custom bases: log π must be finite at every draw, else error;
+  - the sampler must cover the whole level set too: the radial chart's ray-crossing check (each ray crosses
+    {ψ = ψ̂} exactly once), else error.
+- **[D] Concentration (2026-12-27, Tim):** uniform isn't required, but π shouldn't put a lot of mass on a small subset
+  of the level set. A matter of degree, so it is **measured, always reported, and warned about, never enforced**
+  (no-thumb: it's the researcher's definitional choice).
+  - **Reported** in `print()` and `diagnostics()`, with Monte Carlo error: (a) a spread fraction, ESS-like:
+    1 / (1 + variance of π's density relative to uniform on the surface); 1 = as spread as uniform; (b) **"90% of
+    π's mass lies on x% of the level set"**, the directly interpretable one.
+  - **Warning** on (b) below a threshold in `likelyr_control()` (only controls the warning, can't change the
+    estimand). It fires only when the estimate is clearly below the threshold, not on Monte Carlo noise.
+  - Both depend on the coordinates (uniform-on-the-surface does), so the printout names them (η). A rule of
+    thumb, not a coordinate-free fact about π.
+  - **Separate from weight ESS:** the importance-weight ESS measures whether the sampler q matches π (numerics);
+    the spread measures whether π itself is concentrated (definition). Both reported, separately labelled.
+  - Dirichlet(1) is flat, so under the default only the conditioning's 1/‖∇ψ‖ factor shapes π.
+  - **[O] The threshold:** set by calibration once the sampler exists (default π across entropy/Simpson, J = 3–30,
+    ψ̂ from near 0 to near its maximum, vs. clearly concentrated bases like Dirichlet(0.1) and Dirichlet(20)).
+    Starting guess: warn if 90% of the mass is on less than 20–30% of the level set. A spread-fraction threshold of
+    90% was considered and judged too strict: it means within about ±50% of uniform everywhere, which the default
+    itself likely violates at low ψ̂. Tim: may change once we can test.
 - **Regression default:** must reduce exactly to the no-effects default (Dirichlet(1) on θ) when the design is
   intercept-only.
   - **[O]** The concrete construction. Candidate: center the covariates, put Dirichlet(1) on θ at the center
@@ -395,3 +422,5 @@ including YAML config files for documentation.
 10. **The sampler's centre for an arbitrary ψ:** a point from which every ray crosses {ψ = ψ̂} exactly once. Hand-
     derived for entropy/Simpson (the uniform point); unknown in general. The thin slice uses the uniform point.
 11. The range of ψ for an arbitrary estimand (needed for a default grid).
+12. The π-concentration warning threshold: calibrate once the sampler exists (§2; starting guess 90% of mass on
+    < 20–30% of the level set).

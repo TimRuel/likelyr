@@ -10,3 +10,4 @@ explains, reviews, and implements what Tim approves.
 - Fail loudly: no tryCatch(..., NULL) where failure means something.
 - Scope is the package in R/. dev/ is scratch space; ignore it.
 - Run R via PowerShell, not Git Bash (nloptr segfaults under Git Bash).
+- Code and comment style: follow STYLE.md.

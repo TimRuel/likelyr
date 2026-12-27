@@ -1,0 +1,78 @@
+# likelyr code style
+
+Layout (spacing, indentation, line breaks) is handled by the Air formatter (tidyverse style). This file covers
+what a formatter can't decide.
+
+## File header
+
+Every file in `R/` begins with:
+
+```r
+# experiment.R
+#
+# One paragraph: what the file is for.
+#
+# Layer:  definition | sampling | numerics
+# Design: DESIGN-DECISIONS.md §N
+#
+# Rules this file keeps:
+#   - Invariants that would be easy to break by accident, especially any that protect the estimand.
+```
+
+- Don't list the file's functions (the list goes stale; the outline view shows them).
+- Leave out "Rules" if the file has none.
+
+## Sections
+
+Use foldable section markers, which Positron and RStudio show in the outline:
+
+```r
+# Validation -------------------------------------------------------------
+```
+
+Not `# =====` banners.
+
+## Roxygen: exported functions
+
+- **Title:** one line, sentence case, no full stop.
+- **Description:** what it does, plus anything the user must know before calling it.
+- **`@param`:** type, meaning, constraints, and a tag: **Defines the estimand.** or *Numerics only.* where it
+  applies.
+- **`@return`:** the class and what it contains.
+- **`@examples`:** runnable.
+- Markdown is on: `[experiment()]` links, backticks for code.
+- Math in roxygen uses `\eqn{\psi}`, not Unicode (the PDF manual is built with LaTeX).
+- S3 methods are grouped per class with `@rdname`.
+
+## Roxygen: internal functions
+
+Also documented, with `@noRd` (no help page). The point is the **contract**: what the function assumes, what it
+guarantees, and how it fails. End with `Guarantees:` / `Fails loudly:` lines where they apply.
+
+## Comments inside functions
+
+1. Explain **why**, not what.
+2. When a function follows the method, **number the steps** to mirror the math (`# 1. ...`, `# 2. ...`).
+3. Math notation (ψ, θ, ω, E_ω[ℓ]) is fine in `#` comments. Point to the design section for anything non-obvious.
+4. Mark every line that encodes the estimand's definition with `# ESTIMAND: ...`, so a search lists them all.
+5. No commented-out code. Git keeps the history.
+6. One TODO form: `# TODO: ...`.
+
+## Error messages
+
+Every check fails loudly (no `tryCatch(..., NULL)`, no `-Inf` or `NA` standing in for a failure). Each message
+says **what failed, the offending value, and what to do**, and uses `call. = FALSE`:
+
+```r
+stop(
+  "estimand gradient disagrees with the numerical gradient at theta = (0.4, 0.3, 0.2, 0.1): ",
+  "max relative difference 0.12 (tolerance 1e-4). Check `grad`, or omit it to use the numerical one.",
+  call. = FALSE
+)
+```
+
+## Naming
+
+- Functions and arguments: `snake_case`.
+- Classes: `likelyr_<thing>` (e.g. `likelyr_experiment`).
+- Internal builders and validators: `new_<thing>()`, `validate_<thing>()`.

@@ -114,6 +114,21 @@ writes either kind inside their own ψ.
   - a weighted sum of rates is convex in β.
 - **[P] Pipeline:** validate the base → change of variables to η → log π = log p_η − log‖∇_η ψ‖ → q from the radial
   chart → log w = log π − log q.
+- **[D] Gradients are used in η, the unconstrained coordinates (2026-12-28).** The user writes ψ and its gradient in
+  θ; the package converts with the chain rule through the model's θ ↔ η map: ∇_η ψ = (∂θ/∂η)ᵀ ∇_θ ψ. This
+  discards the meaningless component of a θ-gradient on a constrained space automatically (on the simplex, adding a
+  constant to every entry of ∇_θ ψ leaves ∇_η ψ unchanged), so no separate projection step exists.
+  - **Consistency rule (affects the estimand):** π's density, the sampler's q and the gradient norm in log π must
+    all be in the **same coordinates**. Mixing them (e.g. a θ-norm with an η-sampler) silently gives a different
+    π. Working in η everywhere downstream makes this the default.
+  - The ∇ψ(θ̂) ≠ 0 check and the user-vs-numerical gradient comparison are done on ∇_η ψ too (an unprojected
+    θ-gradient is nonzero at the uniform point even though entropy is at a critical point there, so a θ-check
+    would miss exactly the case it exists for).
+  - The θ ↔ η maps and the Jacobian ∂θ/∂η are **model generics** (the model knows its space); `coords.R` is no
+    longer multinomial-specific. The multinomial implements them with softmax and an orthonormal sum-zero basis.
+  - Rejected: projecting the θ-gradient through a model generic (equivalent if used consistently, but adds a
+    generic on top of the coordinate maps the sampler needs anyway); switching on `theta_space` inside
+    `estimand.R` (puts parameter-space knowledge in estimand code).
 - **[P] Verifying π:**
   - **Always on, cheap:** contract checks; Pareto-k̂ (≥ 1 means improper); ESS(ψ) and k̂(ψ) at every grid point;
     ray-crossing counts.
@@ -187,7 +202,7 @@ writes either kind inside their own ψ.
   - `grad`: `NULL` → numerical gradient; or a user function of `theta`. A supplied gradient is checked against the
     numerical one at several points and a mismatch is an **error** (∇ψ enters the branch constraints and the ω
     weights through −log‖∇ψ‖). For constrained parameters (the simplex) the user gives the gradient of the formula
-    as written; the package handles the constraint.
+    as written; the package handles the constraint by working with ∇_η ψ (§3), and compares gradients in η.
   - `name`: required, non-empty; used in printouts, results and the YAML.
   - `shape`: `"unknown"` (default), `"linear"`, `"quasi_concave"`, `"quasi_convex"`. A solver hint only: it can't
     change the estimand's definition, but a wrong declaration could make the solver miss the global optimum
@@ -252,7 +267,14 @@ writes either kind inside their own ψ.
     be kept as objects (`plot(Lp, Li)`, which also checks they share an experiment).
   - **Modularity:** each operation returns a new object, so a failure in `integrate()` never touches `Lp` or `ex`.
   - **To change a choice, change the experiment:** `update(ex, omega_dist = ...)`. `update()` clears every stored
-    result the change makes stale, so results always match the experiment holding them.
+    result the change makes stale, so results always match the experiment holding them. **[D] (2026-12-28)** This
+    includes solver settings: they can't change the estimand, but a recorded result must match the settings
+    recorded next to it.
+  - **[D] Argument order (2026-12-28):** `experiment(model, estimand, omega_dist = NULL, control = NULL)`: the
+    required estimand-defining arguments first, the optional ones last.
+  - **[D] Validation in `experiment()` (2026-12-28):** it re-runs every structural `validate_*()` (cheap; catches
+    objects edited after construction, objects saved by an older version, hand-built lists), never `check_model()`
+    (the model's math: the test suite checks it for built-in models; it runs at construction for `model_def()`).
   - **The printout separates** the choices that define the estimand (model, estimand, ω distribution) from the
     numerics (grid, draws, seed, solver), and lists which results are present.
   - **Superseded (2026-12-27):** "no `likelihood()` intermediate step". `L()` is that step, one character long.
@@ -275,7 +297,9 @@ writes either kind inside their own ψ.
     `prior`, which suggests Bayesian inference.
   - **[O]** Whether drawing ω is its own operation (`ex <- draw(ex)` before `integrate()`), so that a failed branch
     never discards the draws.
-  - **[O]** The name `likelyr_control()`, now that it holds the grid, draws and seed as well as solver settings.
+  - **[D] (2026-12-28)** The name stays `likelyr_control()`: R convention (`glm.control()`, `lmerControl()`), and it
+    doesn't promise solver-only settings. Its default values stay placeholders until the solver exists to time and
+    test them.
 - **[D] The legacy `model_spec() |> add(...)` chain is dropped.** How its eight components map:
   `parameter` + `likelihood` → the distribution object; `estimand` → the estimand constructor; `sampler` → split
   into π (stated by the user) and q (owned by the package); `traversal`, `solver`, `execution` →
@@ -418,7 +442,8 @@ including YAML config files for documentation.
 7. Tests for the hand-derived results: ray monotonicity, the ordering result, the two-root enumeration. With no
    built-in estimands, these entropy/Simpson results live in **tests**, as oracles for the general machinery.
 8. The ψ grid in simulations: per replicate, or one per cell around ψ₀ (§5a).
-9. A separate `draw()` step before `integrate()`; the name `likelyr_control()`; the default ψ grid (§5).
+9. A separate `draw()` step before `integrate()`; the default ψ grid (§5; the grid stays required for the thin
+   slice, the default is decided once profiles can be computed).
 10. **The sampler's centre for an arbitrary ψ:** a point from which every ray crosses {ψ = ψ̂} exactly once. Hand-
     derived for entropy/Simpson (the uniform point); unknown in general. The thin slice uses the uniform point.
 11. The range of ψ for an arbitrary estimand (needed for a default grid).

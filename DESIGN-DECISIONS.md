@@ -194,7 +194,9 @@ writes either kind inside their own ψ.
   like the multinomial are fine to build in, estimands are not). Entropy, Simpson etc. appear only in examples,
   vignettes and tests. Not even thin presets: the general path is the only path, so it is exercised from the start.
 - **[D] `estimand(psi, grad = NULL, name, shape = "unknown")` is the single way in.**
-  - `psi`: a function of one argument `theta` returning one finite number. `theta` is the model's parameter **in the
+  - `psi`: a function **callable with one argument**, `psi(theta)`, returning one finite number (2026-12-29: extra
+    arguments with defaults and `...` are allowed, e.g. `function(theta, x0 = c(...))`, a natural way to keep
+    constants self-contained; a second argument without a default is refused). `theta` is the model's parameter **in the
     form the model documents** (multinomial: the probability vector; each model's help page must say exactly what
     `theta` is; this is now part of the model contract). It must be deterministic, depend only on `theta`
     (constants such as x₀ are written inside it or next to it in the project's R file), and handle the edges of the
@@ -208,7 +210,7 @@ writes either kind inside their own ψ.
     change the estimand's definition, but a wrong declaration could make the solver miss the global optimum
     silently. So a declared shape is **spot-checked** on random pairs (e.g. quasi-concave:
     ψ(λa + (1−λ)b) ≥ min(ψ(a), ψ(b))); a violation is an error. The check can only refute, hence the safe default.
-  - **Checks in `estimand()`:** `psi` is a function of exactly one argument; `grad` is `NULL` or a function; `name`
+  - **Checks in `estimand()`:** `psi` is callable with one argument; `grad` is `NULL` or callable with one argument; `name`
     is a non-empty string; `shape` is one of the four values.
   - **Checks in `experiment()`** (once the model is known): ψ(θ̂) is one finite number; ψ is deterministic (two
     calls agree); ψ is finite at points around θ̂ and at the edges of the parameter space; a supplied gradient

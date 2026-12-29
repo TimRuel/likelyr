@@ -1,0 +1,186 @@
+# control.R
+#
+# Numerical settings: the ψ grid, the number of ω draws, the seed, solver settings, check tolerances, and warning
+# thresholds. Everything here affects accuracy, run time or what gets reported, never what is being estimated.
+#
+# Layer:  numerics
+# Design: DESIGN-DECISIONS.md §5 (likelyr_control()), §2 (concentration warning)
+#
+# Rules this file keeps:
+#   - Nothing in control can change the estimand. A setting that would is a design error: it belongs in the model,
+#     the estimand or the ω distribution instead.
+#   - Every default is resolved here, so the printed experiment shows the values actually used, and which of them
+#     were defaults.
+#   - Results must be reproducible: if no seed is given, one is chosen and recorded.
+
+# Constructor --------------------------------------------------------------
+
+#' Numerical settings
+#'
+#' Settings that control how the profile and integrated likelihoods are computed. None of them changes what is
+#' being estimated; they affect accuracy, run time and reporting.
+#'
+#' @param grid Numeric vector of \eqn{\psi} values at which the likelihoods are evaluated: finite, strictly
+#'   increasing, at least 3 points. For now required: the automatic default is still to be designed.
+#'   *Numerics only.*
+#' @param draws Number of \eqn{\omega} draws for the integrated likelihood. More draws, smaller Monte Carlo error.
+#'   *Numerics only.*
+#' @param seed Whole number seeding the draws (any value `set.seed()` accepts, including 0). If `NULL`, one is chosen
+#'   and recorded so results can be reproduced.
+#'   *Numerics only.*
+#' @param tol Relative tolerance for the branch solver. *Numerics only.*
+#' @param max_eval Maximum function evaluations per branch solve. *Numerics only.*
+#' @param concentration_threshold Warn when 90% of \eqn{\pi}'s mass lies on less than this fraction of the level
+#'   set. Only controls a warning. *Numerics only.*
+#' @param critical_tol Relative tolerance for "the gradient of \eqn{\psi} at the estimate is zero" (the estimate is
+#'   at a critical point, where the integrated likelihood isn't defined). *Numerics only.*
+#' @param grad_tol Relative tolerance for a user-supplied gradient agreeing with the numerical one.
+#'   *Numerics only.*
+#' @param shape_pairs Number of random pairs used to spot-check a declared estimand shape. *Numerics only.*
+#'
+#' @return An object of class `likelyr_control`.
+#'
+#' @seealso [experiment()]
+#' @examples
+#' likelyr_control(grid = seq(0.9, 1.38, by = 0.01), draws = 250, seed = 1)
+#' @export
+likelyr_control <- function(grid = NULL,
+                            draws = 250,
+                            seed = NULL,
+                            tol = 1e-8,
+                            max_eval = 2000,
+                            concentration_threshold = 0.25,
+                            critical_tol = 1e-6,
+                            grad_tol = 1e-5,
+                            shape_pairs = 50) {
+  # The solver defaults (tol, max_eval) and draws are provisional: to be chosen once the solver exists to time and
+  # test them. concentration_threshold is to be calibrated (DESIGN-DECISIONS.md §8).
+
+  # 1. Which settings were left at their defaults, so print() can say so. match.call() lists only the arguments the
+  #    user actually passed.
+  settings <- names(formals(likelyr_control))
+  defaulted <- setdiff(settings, names(as.list(match.call())[-1]))
+
+  # 2. Resolve the seed. Chosen from the clock and process id rather than from R's random number generator, so
+  #    choosing it doesn't disturb the user's random number stream. Recorded either way, so results can be
+  #    reproduced with likelyr_control(seed = <the recorded value>).
+  seed_chosen <- is.null(seed)
+  if (seed_chosen) {
+    seed <- as.integer((as.numeric(Sys.time()) * 1000 + Sys.getpid()) %% .Machine$integer.max)
+  }
+
+  # 3. Build and validate. Returned visibly, so it prints at the console.
+  control <- new_control(
+    grid = grid,
+    draws = draws,
+    seed = seed,
+    seed_chosen = seed_chosen,
+    tol = tol,
+    max_eval = max_eval,
+    concentration_threshold = concentration_threshold,
+    critical_tol = critical_tol,
+    grad_tol = grad_tol,
+    shape_pairs = shape_pairs,
+    defaulted = defaulted
+  )
+  validate_control(control)
+  control
+}
+
+# Builder ------------------------------------------------------------------
+
+#' Low-level control builder
+#'
+#' @param ... The settings, already resolved, as named arguments.
+#' @return An object of class `likelyr_control`.
+#' @noRd
+new_control <- function(...) {
+  structure(list(...), class = "likelyr_control")
+}
+
+# Validation ---------------------------------------------------------------
+
+#' Check control settings by themselves
+#'
+#' Fails loudly: each failed check names the setting and what it got.
+#' @param control A `likelyr_control`.
+#' @return `control`, invisibly.
+#' @noRd
+validate_control <- function(control) {
+  # 1. It's a control object with every field likelyr_control() sets. experiment() re-runs this check, and a list
+  #    can be edited after construction.
+  if (!is.list(control) || !inherits(control, "likelyr_control")) {
+    stop(
+      "`control` must come from likelyr_control(), not ", describe_value(control), ".",
+      call. = FALSE
+    )
+  }
+  fields <- c(
+    "grid", "draws", "seed", "seed_chosen", "tol", "max_eval", "concentration_threshold", "critical_tol",
+    "grad_tol", "shape_pairs", "defaulted"
+  )
+  missing_fields <- setdiff(fields, names(control))
+  if (length(missing_fields) > 0) {
+    stop(
+      "control is missing field(s): ", paste0("`", missing_fields, "`", collapse = ", "),
+      ". Build control settings with likelyr_control().",
+      call. = FALSE
+    )
+  }
+
+  # 2. The grid. Required for now (DESIGN-DECISIONS.md §5: the default grid is decided once profiles can be
+  #    computed). At least 3 points: fewer can't show the shape of a curve.
+  if (is.null(control[["grid"]])) {
+    stop(
+      "`grid` is required for now (an automatic grid isn't available yet): give the psi values to evaluate, ",
+      "e.g. likelyr_control(grid = seq(0.9, 1.38, by = 0.01)).",
+      call. = FALSE
+    )
+  }
+  check_numeric_vector(control[["grid"]], arg = "grid", min_length = 3, increasing = TRUE)
+  # Checking the grid against the range of psi needs the estimand and model, so it belongs in a
+  # check_control(control, estimand, model) later (the range question is open, DESIGN-DECISIONS.md §8).
+
+  # 3. The other settings.
+  check_count(control[["draws"]], arg = "draws")
+  # Any whole number set.seed() accepts, including 0 and negatives (so not check_count()).
+  check_number(control[["seed"]], arg = "seed", lower = -.Machine$integer.max, upper = .Machine$integer.max)
+  if (control[["seed"]] != round(control[["seed"]])) {
+    stop("`seed` must be a whole number, not ", describe_value(control[["seed"]]), ".", call. = FALSE)
+  }
+  check_flag(control[["seed_chosen"]], arg = "seed_chosen")
+  check_number(control[["tol"]], arg = "tol", lower = 0, inclusive = FALSE)
+  check_count(control[["max_eval"]], arg = "max_eval")
+  check_number(control[["concentration_threshold"]], arg = "concentration_threshold", lower = 0, upper = 1,
+    inclusive = FALSE
+  )
+  check_number(control[["critical_tol"]], arg = "critical_tol", lower = 0, inclusive = FALSE)
+  check_number(control[["grad_tol"]], arg = "grad_tol", lower = 0, inclusive = FALSE)
+  check_count(control[["shape_pairs"]], arg = "shape_pairs")
+
+  invisible(control)
+}
+
+# Methods ------------------------------------------------------------------
+
+#' @export
+print.likelyr_control <- function(x, ...) {
+  # The grid summarized ("49 points on [0.9, 1.38]"), then one line per setting, marking defaults and a chosen seed.
+  mark <- function(setting) if (setting %in% x[["defaulted"]]) "  (default)" else ""
+  grid <- x[["grid"]]
+  lines <- c(
+    paste0("  grid:                    ", length(grid), " points on [", format(min(grid)), ", ",
+           format(max(grid)), "]"),
+    paste0("  draws:                   ", x[["draws"]], mark("draws")),
+    paste0("  seed:                    ", x[["seed"]],
+           if (x[["seed_chosen"]]) "  (chosen automatically; pass it as `seed` to reproduce)" else ""),
+    paste0("  solver tol:              ", format(x[["tol"]]), mark("tol")),
+    paste0("  solver max_eval:         ", x[["max_eval"]], mark("max_eval")),
+    paste0("  concentration_threshold: ", x[["concentration_threshold"]], mark("concentration_threshold")),
+    paste0("  critical_tol:            ", format(x[["critical_tol"]]), mark("critical_tol")),
+    paste0("  grad_tol:                ", format(x[["grad_tol"]]), mark("grad_tol")),
+    paste0("  shape_pairs:             ", x[["shape_pairs"]], mark("shape_pairs"))
+  )
+  cat("Numerical settings\n", paste0(lines, "\n"), sep = "")
+  invisible(x)
+}

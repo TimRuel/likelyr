@@ -206,8 +206,8 @@ check_estimand <- function(estimand, model, theta_hat, critical_tol = 1e-6, grad
   # Checked in η: at the uniform point entropy's θ-gradient is −(log(1/J) + 1)·(1, ..., 1), nonzero, but its
   # η-gradient is zero.
   # Only when θ̂ is interior. On the edge (a zero count) ∇_η ψ(θ̂) doesn't exist; what matters there is whether the
-  # level set has critical points, and that is checked where it's evaluated: log π includes −log‖∇_η ψ‖ at every ω
-  # draw, so a zero gradient on the level set makes log π non-finite, which is an error (full support, §2).
+  # level set has critical points, and that is checked where it's evaluated: log_pi() (omega-dist.R) runs the same
+  # tolerance test on ‖∇_η ψ‖ at every ω draw and stops at a critical point.
   if (in_interior(model, theta_hat)) {
     g_norm <- sqrt(sum(psi_gradient(estimand, model, eta_from_theta(model, theta_hat))^2))
     if (g_norm < critical_tol * (1 + abs(psi_hat))) {

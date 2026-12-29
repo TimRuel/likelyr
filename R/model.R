@@ -100,9 +100,21 @@ eta_from_theta <- function(model, theta) UseMethod("eta_from_theta")
 #' @noRd
 theta_jacobian <- function(model, eta) UseMethod("theta_jacobian")
 
+#' Is a parameter value strictly inside the parameter space?
+#'
+#' The theta <-> eta maps only exist in the interior, so checks that work in eta (gradients) use this to pick their
+#' points.
+#'
+#' @param model A `likelyr_model`.
+#' @param theta A point in the parameter space.
+#' @return TRUE if theta is in the interior, FALSE if it's on the edge.
+#' @noRd
+in_interior <- function(model, theta) UseMethod("in_interior")
+
 #' Points near a parameter value
 #'
-#' A few points close to `theta` that stay inside the parameter space (only the model knows how to stay inside it).
+#' A few points close to `theta`, strictly inside the parameter space (only the model knows how to stay inside it),
+#' even when `theta` itself is on the edge: gradient checks work in eta, which only exists in the interior.
 #' Used only as test inputs, never in any computed result: by check_model() (non-integer data; the MLE is a
 #' maximum) and check_estimand() (psi and its gradient behave around theta_hat).
 #'
@@ -215,6 +227,15 @@ theta_jacobian.default <- function(model, eta) {
   stop(
     "model class `", class(model)[1], "` doesn't implement theta_jacobian(). ",
     "Define theta_jacobian.", class(model)[1], "() for this model.",
+    call. = FALSE
+  )
+}
+
+#' @noRd
+in_interior.default <- function(model, theta) {
+  stop(
+    "model class `", class(model)[1], "` doesn't implement in_interior(). ",
+    "Define in_interior.", class(model)[1], "() for this model.",
     call. = FALSE
   )
 }

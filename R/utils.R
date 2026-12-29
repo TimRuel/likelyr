@@ -291,6 +291,35 @@ check_numeric_vector <- function(x, arg, min_length = 1, increasing = FALSE) {
   invisible(x)
 }
 
+# Random numbers -------------------------------------------------------------
+
+#' Run code with a fixed seed, leaving the user's random number stream untouched
+#'
+#' For internal checks that use random numbers (e.g. check_shape()): they must be reproducible (same result every
+#' run) and must not change what the user's own later runif() / rnorm() calls return. The user's RNG state is saved,
+#' the seed set, the code run, and the state restored (or removed again if there was none), even if the code fails.
+#'
+#' @param seed The seed for the code.
+#' @param code The code to run.
+#' @return The value of `code`.
+#' @noRd
+with_preserved_seed <- function(seed, code) {
+  had_seed <- exists(".Random.seed", envir = globalenv(), inherits = FALSE)
+  if (had_seed) {
+    saved <- get(".Random.seed", envir = globalenv(), inherits = FALSE)
+  }
+  on.exit(
+    if (had_seed) {
+      assign(".Random.seed", saved, envir = globalenv())
+    } else if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) {
+      rm(".Random.seed", envir = globalenv())
+    },
+    add = TRUE
+  )
+  set.seed(seed)
+  code
+}
+
 # Numerics -------------------------------------------------------------------
 
 #' Log of a sum of exponentials, computed stably

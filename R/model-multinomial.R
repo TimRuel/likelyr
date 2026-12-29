@@ -206,16 +206,25 @@ boundary_points.likelyr_multinomial <- function(model) {
 
 #' @noRd
 nearby_points.likelyr_multinomial <- function(model, theta) {
-  # For each category j, move 5% of the way from theta toward the vertex e_j. A weighted average of two points on the
-  # simplex stays on the simplex, so every point is valid. One point per direction gives the MLE spot check
+  # For each category j, move 5% of the way from theta toward a target that leans toward category j: halfway between
+  # the vertex e_j and the uniform point u. A weighted average of points on the simplex stays on the simplex, and
+  # because u has every entry positive, every point is strictly INSIDE the simplex even when theta has zeros (the
+  # contract: gradient checks need interior points). One point per direction gives the MLE spot check
   # (check_model()) a fair chance of finding a higher point if theta_hat() were wrong. Deterministic.
-  # A category with θ_j = 0 becomes slightly positive at its own point, so the checks also look just inside the edge.
   a <- 0.05
   J <- length(theta)
-  points <- lapply(seq_len(J), function(j) (1 - a) * theta + a * replace(numeric(J), j, 1))
-  # If theta is itself a vertex e_k, moving toward e_k returns theta: drop it (the contract: each point differs).
+  u <- rep(1 / J, J)
+  points <- lapply(seq_len(J), function(j) (1 - a) * theta + a * (replace(numeric(J), j, 1) + u) / 2)
+  # The contract also asks that each point differ from theta; with u in the target that's automatic unless theta
+  # already equals a target, so the check stays as a guard.
   keep <- vapply(points, function(p) max(abs(p - theta)) > 1e-12, logical(1))
   lapply(points[keep], stats::setNames, names(model[["data"]]))
+}
+
+#' @noRd
+in_interior.likelyr_multinomial <- function(model, theta) {
+  # Interior of the simplex: every probability strictly positive.
+  all(theta > 0)
 }
 
 # Defaults and simulation ------------------------------------------------------

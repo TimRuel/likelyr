@@ -223,7 +223,7 @@ check_number <- function(x, arg, lower = -Inf, upper = Inf, inclusive = TRUE) {
 
 #' Describe the allowed range of a number for an error message
 #'
-#' "a finite number", "a number > 0", "a number >= 0", "a number in (0, 1)", "a number in [0, 1]".
+#' `"a finite number"`, `"a number > 0"`, `"a number >= 0"`, `"a number in (0, 1)"`, `"a number in [0, 1]"`.
 #'
 #' @param lower,upper,inclusive As in check_number().
 #' @return One string.

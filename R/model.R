@@ -45,11 +45,16 @@ expected_data <- function(model, omega) UseMethod("expected_data")
 #' @noRd
 theta_hat <- function(model) UseMethod("theta_hat")
 
-#' Dimension of theta
+#' Number of parameters in a model's theta
 #'
-#' @param model A `likelyr_model`.
-#' @return The length of `theta` (e.g. J for the multinomial).
-#' @noRd
+#' The length of the model's parameter vector `theta`, e.g. the number of categories \eqn{J} for [multinomial()].
+#' Exported so a [psi_range()] can depend on the model, e.g. `function(model) c(0, log(n_params(model)))`.
+#'
+#' @param model A model, e.g. from [multinomial()].
+#' @return One whole number.
+#' @examples
+#' n_params(multinomial(counts = c(wren = 25, robin = 18, jay = 11, finch = 6))) # 4
+#' @export
 n_params <- function(model) UseMethod("n_params")
 
 #' Points on the edge of the parameter space
@@ -151,6 +156,7 @@ generate_data <- function(model, theta, n) UseMethod("generate_data")
 # error, instead of R's "no applicable method". Fail loudly, never fall back.
 
 #' @noRd
+#' @exportS3Method
 log_lik.default <- function(model, theta, data) {
   stop(
     "model class `", class(model)[1], "` doesn't implement log_lik(). ",
@@ -160,6 +166,7 @@ log_lik.default <- function(model, theta, data) {
 }
 
 #' @noRd
+#' @exportS3Method
 expected_data.default <- function(model, omega) {
   stop(
     "model class `", class(model)[1], "` doesn't implement expected_data(). ",
@@ -169,6 +176,7 @@ expected_data.default <- function(model, omega) {
 }
 
 #' @noRd
+#' @exportS3Method
 theta_hat.default <- function(model) {
   stop(
     "model class `", class(model)[1], "` doesn't implement theta_hat(). ",
@@ -178,6 +186,7 @@ theta_hat.default <- function(model) {
 }
 
 #' @noRd
+#' @exportS3Method
 n_params.default <- function(model) {
   stop(
     "model class `", class(model)[1], "` doesn't implement n_params(). ",
@@ -187,6 +196,7 @@ n_params.default <- function(model) {
 }
 
 #' @noRd
+#' @exportS3Method
 boundary_points.default <- function(model) {
   stop(
     "model class `", class(model)[1], "` doesn't implement boundary_points(). ",
@@ -196,6 +206,7 @@ boundary_points.default <- function(model) {
 }
 
 #' @noRd
+#' @exportS3Method
 eta_dim.default <- function(model) {
   stop(
     "model class `", class(model)[1], "` doesn't implement eta_dim(). ",
@@ -205,6 +216,7 @@ eta_dim.default <- function(model) {
 }
 
 #' @noRd
+#' @exportS3Method
 theta_from_eta.default <- function(model, eta) {
   stop(
     "model class `", class(model)[1], "` doesn't implement theta_from_eta(). ",
@@ -214,6 +226,7 @@ theta_from_eta.default <- function(model, eta) {
 }
 
 #' @noRd
+#' @exportS3Method
 eta_from_theta.default <- function(model, theta) {
   stop(
     "model class `", class(model)[1], "` doesn't implement eta_from_theta(). ",
@@ -223,6 +236,7 @@ eta_from_theta.default <- function(model, theta) {
 }
 
 #' @noRd
+#' @exportS3Method
 theta_jacobian.default <- function(model, eta) {
   stop(
     "model class `", class(model)[1], "` doesn't implement theta_jacobian(). ",
@@ -232,6 +246,7 @@ theta_jacobian.default <- function(model, eta) {
 }
 
 #' @noRd
+#' @exportS3Method
 in_interior.default <- function(model, theta) {
   stop(
     "model class `", class(model)[1], "` doesn't implement in_interior(). ",
@@ -241,6 +256,7 @@ in_interior.default <- function(model, theta) {
 }
 
 #' @noRd
+#' @exportS3Method
 nearby_points.default <- function(model, theta) {
   stop(
     "model class `", class(model)[1], "` doesn't implement nearby_points(). ",
@@ -253,6 +269,7 @@ nearby_points.default <- function(model, theta) {
 # method is missing altogether, so it must stop, never return NULL: otherwise a forgotten method would masquerade as
 # "this model has no default" and the user would get the wrong error.
 #' @noRd
+#' @exportS3Method
 default_omega_dist.default <- function(model) {
   stop(
     "model class `", class(model)[1], "` doesn't implement default_omega_dist(). ",
@@ -263,6 +280,7 @@ default_omega_dist.default <- function(model) {
 }
 
 #' @noRd
+#' @exportS3Method
 generate_data.default <- function(model, theta, n) {
   stop(
     "model class `", class(model)[1], "` doesn't implement generate_data(). ",

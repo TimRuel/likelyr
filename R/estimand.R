@@ -11,6 +11,8 @@
 #   - A user-supplied gradient is never trusted unchecked: a mismatch with the numerical gradient is an error.
 #   - A declared shape is never trusted unchecked: it is spot-checked, and "unknown" is the safe default.
 #   - ψ is called only through psi_value() and psi_gradient(), so every evaluation goes through the same checks.
+#   - The range of ψ is always stated by the user (psi_range()), never guessed, and never trusted unchecked: ψ̂ and
+#     a spot check of ψ at many points must fall inside it.
 
 # Constructor --------------------------------------------------------------
 
@@ -19,30 +21,34 @@
 #' Wraps a user-supplied function \eqn{\psi(\theta)} so it can be used in an [experiment()]. Checks that need the
 #' model run later, in [experiment()].
 #'
-#' @param psi Function of one argument, `theta`, returning a single finite number. `theta` is the model's parameter
-#'   in the form the model documents (see [multinomial()]). It must be deterministic, depend only on `theta`, and
-#'   handle the edges of the parameter space (e.g. \eqn{0 \log 0 = 0}). **Defines the estimand.**
+#' @param psi Function callable with one argument, `theta`, returning a single finite number. `theta` is the model's
+#'   parameter in the form the model documents (see [multinomial()]). It must be deterministic, depend only on
+#'   `theta`, and handle the edges of the parameter space (e.g. \eqn{0 \log 0 = 0}). **Defines the estimand.**
+#' @param name Non-empty string used in printouts, results and configuration files.
+#' @param range The values `psi` can take, from [psi_range()]: the bounds (numbers, or a function of the model) and
+#'   whether each endpoint is included. Used to check the \eqn{\psi} grid. Checked against `psi` in [experiment()].
 #' @param grad Optional function of `theta` returning the gradient of `psi`. If `NULL`, a numerical gradient is
 #'   used. A supplied gradient is checked against the numerical one. *Numerics only.*
-#' @param name Non-empty string used in printouts, results and configuration files.
 #' @param shape One of `"unknown"`, `"linear"`, `"quasi_concave"`, `"quasi_convex"`: where branches can have
 #'   several optima. A wrong declaration could make the solver miss the global optimum, so a declared shape is
 #'   spot-checked. *Numerics only.*
 #'
 #' @return An object of class `likelyr_estimand`.
 #'
-#' @seealso [experiment()]
+#' @seealso [psi_range()], [experiment()]
 #' @examples
+#' # Shannon entropy: between 0 (all mass in one category) and log J (uniform), both attained.
 #' H <- estimand(
 #'   psi = function(theta) {
 #'     p <- theta[theta > 0]
 #'     -sum(p * log(p))
 #'   },
-#'   name = "entropy"
+#'   name = "entropy",
+#'   range = psi_range(function(model) c(0, log(n_params(model))), closed = c(TRUE, TRUE))
 #' )
 #' @export
-estimand <- function(psi, grad = NULL, name, shape = "unknown") {
-  # psi and name have no defaults. Without these checks, R would only complain later, inside new_estimand(), with
+estimand <- function(psi, name, range, grad = NULL, shape = "unknown") {
+  # psi, name and range have no defaults. Without these checks, R would only complain later, inside new_estimand(), with
   # "argument is missing, with no default", which doesn't say what the argument is for.
   if (missing(psi)) {
     stop(
@@ -57,10 +63,17 @@ estimand <- function(psi, grad = NULL, name, shape = "unknown") {
       call. = FALSE
     )
   }
+  if (missing(range)) {
+    stop(
+      "`range` is required: the values psi can take, and whether each endpoint is included, e.g. ",
+      "range = psi_range(c(0, 1), closed = c(TRUE, TRUE)).",
+      call. = FALSE
+    )
+  }
 
   # Build the object, check it on its own (validate_estimand(); the checks that need a model run later, in
   # experiment()), and return it. 
-  est <- new_estimand(psi, grad, name, shape)
+  est <- new_estimand(psi, name, range, grad, shape)
   validate_estimand(est)
   est
 }
@@ -69,11 +82,11 @@ estimand <- function(psi, grad = NULL, name, shape = "unknown") {
 
 #' Low-level estimand builder
 #'
-#' @param psi,grad,name,shape As in estimand().
+#' @param psi,name,range,grad,shape As in estimand().
 #' @return An object of class `likelyr_estimand`, with a field recording the gradient's source
 #'   ("user" or "numerical").
 #' @noRd
-new_estimand <- function(psi, grad, name, shape) {
+new_estimand <- function(psi, name, range, grad, shape) {
   # Unlike new_model(), no `...` and no `class` argument: there is only one kind of estimand, so the class is fixed.
   # grad_source records where the gradient will come from, so printouts and results can say so.
   structure(
@@ -82,6 +95,7 @@ new_estimand <- function(psi, grad, name, shape) {
       grad = grad,
       grad_source = if (is.null(grad)) "numerical" else "user",
       name = name,
+      range = range,
       shape = shape
     ),
     class = "likelyr_estimand"
@@ -107,7 +121,7 @@ validate_estimand <- function(estimand) {
       call. = FALSE
     )
   }
-  missing_fields <- setdiff(c("psi", "grad", "grad_source", "name", "shape"), names(estimand))
+  missing_fields <- setdiff(c("psi", "grad", "grad_source", "name", "range", "shape"), names(estimand))
   if (length(missing_fields) > 0) {
     stop(
       "estimand is missing field(s): ", paste0("`", missing_fields, "`", collapse = ", "),
@@ -132,8 +146,9 @@ validate_estimand <- function(estimand) {
     )
   }
 
-  # 4. name is a label; shape is one of the declared values.
+  # 4. name is a label; range is a psi_range(); shape is one of the declared values.
   check_string(estimand[["name"]], arg = "name")
+  validate_psi_range(estimand[["range"]])
   shapes <- c("unknown", "linear", "quasi_concave", "quasi_convex")
   shape <- estimand[["shape"]]
   if (!is.character(shape) || length(shape) != 1 || !(shape %in% shapes)) {
@@ -156,11 +171,15 @@ validate_estimand <- function(estimand) {
 #' @param theta_hat The model's MLE.
 #' @param critical_tol Relative tolerance for "the gradient is zero": psi_hat counts as a critical value when
 #'   ‖∇_η ψ(θ̂)‖ < critical_tol · (1 + |ψ̂|). A numerical gradient at a true critical point is ~1e-11, not 0, so an
-#'   exact test would never fire. TODO: move to likelyr_control() once experiment() passes control through.
+#'   exact test would never fire. Set by likelyr_control(critical_tol =); experiment() passes it.
 #' @param grad_tol Relative tolerance for a user gradient agreeing with the numerical one.
+#' @param shape_pairs Number of random pairs for check_shape().
+#' @param bounds The range resolved against this model (resolve_psi_range()). Its spot check uses random points
+#'   too (as many as shape_pairs).
 #' @return `estimand`, invisibly.
 #' @noRd
-check_estimand <- function(estimand, model, theta_hat, critical_tol = 1e-6, grad_tol = 1e-5) {
+check_estimand <- function(estimand, model, theta_hat, bounds, critical_tol = 1e-6, grad_tol = 1e-5,
+                           shape_pairs = 50) {
   # 1. ψ(θ̂) is a single finite number. (psi_value() stops otherwise, naming θ.)
   psi_hat <- psi_value(estimand, theta_hat)
 
@@ -221,9 +240,18 @@ check_estimand <- function(estimand, model, theta_hat, critical_tol = 1e-6, grad
     }
   }
 
-  # 6. A declared shape survives the spot check.
+  # 6. The stated range holds: ψ̂ is inside it, and so is ψ at nearby, edge and random points. Can only refute a
+  #    wrong range, not prove it right. Edge points matter: an endpoint that ψ attains there (entropy 0 at a vertex)
+  #    must be marked included.
+  check_in_psi_range(psi_hat, bounds, estimand, theta_hat)
+  random_points <- random_interior_points(model, shape_pairs)
+  for (theta in c(near, boundary_points(model), random_points)) {
+    check_in_psi_range(psi_value(estimand, theta), bounds, estimand, theta)
+  }
+
+  # 7. A declared shape survives the spot check.
   if (estimand[["shape"]] != "unknown") {
-    check_shape(estimand, model)
+    check_shape(estimand, model, n_pairs = shape_pairs)
   }
 
   invisible(estimand)
@@ -249,26 +277,17 @@ check_estimand <- function(estimand, model, theta_hat, critical_tol = 1e-6, grad
 #' Fails loudly: a violation is an error giving the pair, the weight and the values.
 #' @param estimand A `likelyr_estimand` with a declared shape.
 #' @param model A `likelyr_model` (to draw points in its parameter space).
-#' @param n_pairs Number of random pairs. TODO: move to likelyr_control() with the other check tolerances.
+#' @param n_pairs Number of random pairs. Set by likelyr_control(shape_pairs =); passed via check_estimand().
 #' @param tol Relative tolerance for rounding in psi.
 #' @return `estimand`, invisibly.
 #' @noRd
 check_shape <- function(estimand, model, n_pairs = 50, tol = 1e-9) {
   shape <- estimand[["shape"]]
   lambdas <- c(0.25, 0.5, 0.75)
-  d <- eta_dim(model)
 
-  # Pairs of interior points. Spread: half the pairs near the centre of eta (sd 1), half far out (sd 3), so both
-  # ordinary and extreme parameter values are tried.
-  pairs <- with_preserved_seed(20261229, {
-    lapply(seq_len(n_pairs), function(i) {
-      sd <- if (i %% 2 == 0) 3 else 1
-      list(
-        a = theta_from_eta(model, stats::rnorm(d, sd = sd)),
-        b = theta_from_eta(model, stats::rnorm(d, sd = sd))
-      )
-    })
-  })
+  # Pairs of random interior points (see random_interior_points()).
+  points <- random_interior_points(model, 2 * n_pairs)
+  pairs <- lapply(seq_len(n_pairs), function(i) list(a = points[[2 * i - 1]], b = points[[2 * i]]))
 
   for (pair in pairs) {
     psi_a <- psi_value(estimand, pair$a)
@@ -295,6 +314,186 @@ check_shape <- function(estimand, model, n_pairs = 50, tol = 1e-9) {
     }
   }
   invisible(estimand)
+}
+
+# The range of psi -----------------------------------------------------------
+
+#' The range of the parameter of interest
+#'
+#' States the values \eqn{\psi} can take and whether each endpoint is included, for [estimand()]. The package can't
+#' know the range of a user-defined \eqn{\psi}, so it must be stated; it is checked against \eqn{\psi} in
+#' [experiment()] and used to check the \eqn{\psi} grid.
+#'
+#' @param bounds Either two numbers `c(lower, upper)` with lower < upper (`-Inf`/`Inf` allowed), or a function of
+#'   the model returning them, for a range that depends on the model, e.g. on the number of categories:
+#'   `function(model) c(0, log(n_params(model)))`.
+#' @param closed Two `TRUE`/`FALSE` values, `c(lower, upper)`: whether each endpoint is a value \eqn{\psi} actually
+#'   takes. An infinite endpoint is never included.
+#'
+#' @return An object of class `likelyr_psi_range`.
+#'
+#' @seealso [estimand()], [n_params()]
+#' @examples
+#' psi_range(c(0, log(4)), closed = c(TRUE, TRUE)) # entropy, 4 categories
+#' psi_range(function(model) c(0, log(n_params(model))), closed = c(TRUE, TRUE)) # entropy, any number
+#' psi_range(c(0, Inf), closed = c(FALSE, FALSE)) # an odds
+#' @export
+psi_range <- function(bounds, closed) {
+  if (missing(bounds)) {
+    stop("`bounds` is required: c(lower, upper), or a function of the model returning them.", call. = FALSE)
+  }
+  if (missing(closed)) {
+    stop(
+      "`closed` is required: c(TRUE/FALSE, TRUE/FALSE), whether psi actually takes the lower and upper bound, ",
+      "e.g. closed = c(TRUE, TRUE).",
+      call. = FALSE
+    )
+  }
+  range <- structure(list(bounds = bounds, closed = closed), class = "likelyr_psi_range")
+  validate_psi_range(range)
+  range
+}
+
+#' Check a psi_range by itself
+#'
+#' Numeric bounds are checked fully here; a function's output is checked once the model is known
+#' (resolve_psi_range()).
+#'
+#' @param range A `likelyr_psi_range`.
+#' @return `range`, invisibly.
+#' @noRd
+validate_psi_range <- function(range) {
+  if (!is.list(range) || !inherits(range, "likelyr_psi_range")) {
+    stop(
+      "`range` must come from psi_range(), e.g. psi_range(c(0, 1), closed = c(TRUE, TRUE)), not ",
+      describe_value(range), ".",
+      call. = FALSE
+    )
+  }
+  closed <- range[["closed"]]
+  if (!is.logical(closed) || length(closed) != 2 || anyNA(closed)) {
+    stop("`closed` must be two TRUE/FALSE values, c(lower, upper), not ", describe_value(closed), ".", call. = FALSE)
+  }
+  bounds <- range[["bounds"]]
+  if (is.function(bounds)) {
+    check_function(bounds, n_args = 1, arg = "bounds")
+  } else {
+    check_bounds(bounds, closed, source = "`bounds`")
+  }
+  invisible(range)
+}
+
+#' Check a pair of bounds and their endpoint flags
+#'
+#' @param bounds Candidate c(lower, upper).
+#' @param closed c(lower, upper) inclusion flags (already checked).
+#' @param source How to name the bounds in messages, e.g. "`bounds`" or "the `bounds` function's result".
+#' @return `bounds`, invisibly.
+#' @noRd
+check_bounds <- function(bounds, closed, source) {
+  if (!is.numeric(bounds) || length(bounds) != 2 || anyNA(bounds)) {
+    stop(source, " must be two numbers c(lower, upper), not ", describe_value(bounds), ".", call. = FALSE)
+  }
+  if (!(bounds[1] < bounds[2])) {
+    stop(source, " must have lower < upper, but got c(", bounds[1], ", ", bounds[2], ").", call. = FALSE)
+  }
+  infinite_closed <- is.infinite(bounds) & closed
+  if (any(infinite_closed)) {
+    stop(
+      source, ": the ", c("lower", "upper")[which(infinite_closed)[1]], " bound is infinite, so it can't be ",
+      "included (psi can't equal infinity). Set that entry of `closed` to FALSE.",
+      call. = FALSE
+    )
+  }
+  invisible(bounds)
+}
+
+#' Resolve a psi_range against a model
+#'
+#' @param range A `likelyr_psi_range`.
+#' @param model A `likelyr_model`.
+#' @return A list with `bounds` (two numbers) and `closed` (two flags).
+#' @noRd
+resolve_psi_range <- function(range, model) {
+  bounds <- range[["bounds"]]
+  if (is.function(bounds)) {
+    bounds <- bounds(model)
+    check_bounds(bounds, range[["closed"]], source = "the `bounds` function's result for this model")
+  }
+  list(bounds = bounds, closed = range[["closed"]])
+}
+
+#' Is a value inside a resolved range?
+#'
+#' @param x Numeric values.
+#' @param resolved From resolve_psi_range().
+#' @return Logical, one per value.
+#' @noRd
+in_psi_range <- function(x, resolved) {
+  b <- resolved[["bounds"]]
+  cl <- resolved[["closed"]]
+  above_lower <- if (cl[1]) x >= b[1] else x > b[1]
+  below_upper <- if (cl[2]) x <= b[2] else x < b[2]
+  above_lower & below_upper
+}
+
+#' Format a resolved range in interval notation, e.g. `"[0, 1.386]"` or `"(0, Inf)"`
+#'
+#' @param resolved From resolve_psi_range().
+#' @return One string.
+#' @noRd
+format_psi_range <- function(resolved) {
+  b <- resolved[["bounds"]]
+  cl <- resolved[["closed"]]
+  paste0(if (cl[1]) "[" else "(", format(b[1], digits = 6), ", ", format(b[2], digits = 6), if (cl[2]) "]" else ")")
+}
+
+#' Stop if a psi value at theta lies outside the stated range
+#'
+#' @noRd
+check_in_psi_range <- function(value, resolved, estimand, theta) {
+  if (!in_psi_range(value, resolved)) {
+    stop(
+      "estimand \"", estimand[["name"]], "\": psi = ", format(value, digits = 6), " at theta = ", format_theta(theta),
+      " is outside its stated range ", format_psi_range(resolved), ". Check `range` (the bounds, and whether each ",
+      "endpoint is included).",
+      call. = FALSE
+    )
+  }
+  invisible(value)
+}
+
+#' @export
+print.likelyr_psi_range <- function(x, ...) {
+  if (is.function(x[["bounds"]])) {
+    cat("Range of psi: from a function of the model; endpoints ",
+      if (x[["closed"]][1]) "lower included" else "lower excluded", ", ",
+      if (x[["closed"]][2]) "upper included" else "upper excluded", "\n",
+      sep = ""
+    )
+  } else {
+    cat("Range of psi: ", format_psi_range(x), "\n", sep = "")
+  }
+  invisible(x)
+}
+
+# Random points ---------------------------------------------------------------
+
+#' Random interior points of a model's parameter space
+#'
+#' Drawn in eta (where any value is valid) and mapped to theta: half near the centre (sd 1), half far out (sd 3), so
+#' ordinary and extreme parameter values are both tried. From a fixed internal seed, leaving the user's random
+#' number stream untouched (with_preserved_seed()), so every check that uses them is reproducible.
+#'
+#' @param model A `likelyr_model`.
+#' @param n Number of points.
+#' @return A list of n theta values.
+#' @noRd
+random_interior_points <- function(model, n) {
+  d <- eta_dim(model)
+  with_preserved_seed(20261229, {
+    lapply(seq_len(n), function(i) theta_from_eta(model, stats::rnorm(d, sd = if (i %% 2 == 0) 3 else 1)))
+  })
 }
 
 # Evaluation ---------------------------------------------------------------
@@ -365,8 +564,14 @@ print.likelyr_estimand <- function(x, ...) {
     quasi_concave = "quasi-concave (declared; spot-checked)",
     quasi_convex = "quasi-convex (declared; spot-checked)"
   )
+  range <- if (is.function(x[["range"]][["bounds"]])) {
+    "from a function of the model"
+  } else {
+    format_psi_range(x[["range"]])
+  }
   cat(
     "Estimand: ", x[["name"]], "\n",
+    "  range:    ", range, "\n",
     "  gradient: ", gradient, "\n",
     "  shape:    ", shape, "\n",
     sep = ""

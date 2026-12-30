@@ -154,6 +154,7 @@ validate_base <- function(base) {
 validate_base_params <- function(base) UseMethod("validate_base_params")
 
 #' @noRd
+#' @exportS3Method
 validate_base_params.default <- function(base) {
   stop(
     "base class `", class(base)[1], "` doesn't implement validate_base_params(). ",
@@ -163,6 +164,7 @@ validate_base_params.default <- function(base) {
 }
 
 #' @noRd
+#' @exportS3Method
 validate_base_params.likelyr_dirichlet <- function(base) {
   # ESTIMAND: full support. Every alpha must be finite and > 0; anything else leaves parts of the level set with zero
   #           density (or isn't a distribution at all).
@@ -213,6 +215,7 @@ check_omega_dist <- function(omega_dist, model) {
 resolve_base_params <- function(base, model) UseMethod("resolve_base_params")
 
 #' @noRd
+#' @exportS3Method
 resolve_base_params.default <- function(base, model) {
   stop(
     "base class `", class(base)[1], "` doesn't implement resolve_base_params(). ",
@@ -222,6 +225,7 @@ resolve_base_params.default <- function(base, model) {
 }
 
 #' @noRd
+#' @exportS3Method
 resolve_base_params.likelyr_dirichlet <- function(base, model) {
   # One alpha for every category, or exactly one per category.
   J <- n_params(model)
@@ -248,6 +252,7 @@ resolve_base_params.likelyr_dirichlet <- function(base, model) {
 base_log_density <- function(base, theta) UseMethod("base_log_density")
 
 #' @noRd
+#' @exportS3Method
 base_log_density.default <- function(base, theta) {
   stop(
     "base class `", class(base)[1], "` doesn't implement base_log_density(). ",
@@ -257,6 +262,7 @@ base_log_density.default <- function(base, theta) {
 }
 
 #' @noRd
+#' @exportS3Method
 base_log_density.likelyr_dirichlet <- function(base, theta) {
   # ESTIMAND: the base density.
   # Σ_j (α_j − 1) log θ_j; the normalizing constant is left out. Categories with α_j = 1 contribute nothing (and are

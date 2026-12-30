@@ -84,6 +84,7 @@ multinomial <- function(counts) {
 # Likelihood -----------------------------------------------------------------
 
 #' @noRd
+#' @exportS3Method
 log_lik.likelyr_multinomial <- function(model, theta, data) {
   # ESTIMAND: this is the likelihood the whole method is built on.
   # Σ_j data_j · log θ_j. The multinomial coefficient is constant in θ, so it's left out.
@@ -96,6 +97,7 @@ log_lik.likelyr_multinomial <- function(model, theta, data) {
 }
 
 #' @noRd
+#' @exportS3Method
 expected_data.likelyr_multinomial <- function(model, omega) {
   # E_ω[y] = n·ω: the expected count in each category when the probabilities are ω. Non-integer in general.
   # Named like the model's data, so expected data and observed data have the same form.
@@ -104,6 +106,7 @@ expected_data.likelyr_multinomial <- function(model, omega) {
 }
 
 #' @noRd
+#' @exportS3Method
 theta_hat.likelyr_multinomial <- function(model) {
   # θ̂_j = y_j / n, the observed proportions. Has zeros when categories have zero count: θ̂ then lies on the edge of
   # the simplex (log_lik() handles that; eta_from_theta() can't, since η would be infinite there).
@@ -112,6 +115,7 @@ theta_hat.likelyr_multinomial <- function(model) {
 }
 
 #' @noRd
+#' @export
 n_params.likelyr_multinomial <- function(model) {
   # J, the number of categories: θ has one probability per category (including categories with zero count).
   length(model[["data"]])
@@ -140,6 +144,7 @@ sum_zero_basis <- function(J) {
 }
 
 #' @noRd
+#' @exportS3Method
 eta_dim.likelyr_multinomial <- function(model) {
   # J − 1: J probabilities with one constraint (they sum to 1) leave J − 1 free coordinates, one per column of
   # sum_zero_basis(J).
@@ -147,6 +152,7 @@ eta_dim.likelyr_multinomial <- function(model) {
 }
 
 #' @noRd
+#' @exportS3Method
 theta_from_eta.likelyr_multinomial <- function(model, eta) {
   # θ = softmax(V η). drop() turns V %*% eta (a J × 1 matrix) into a plain vector.
   z <- drop(sum_zero_basis(n_params(model)) %*% eta)
@@ -159,6 +165,7 @@ theta_from_eta.likelyr_multinomial <- function(model, eta) {
 }
 
 #' @noRd
+#' @exportS3Method
 eta_from_theta.likelyr_multinomial <- function(model, theta) {
   # Only defined in the interior: a zero θ_j would need an infinite η. Stop, naming the category, rather than return
   # -Inf entries. (This happens at θ̂ whenever a category has zero count.)
@@ -181,6 +188,7 @@ eta_from_theta.likelyr_multinomial <- function(model, theta) {
 }
 
 #' @noRd
+#' @exportS3Method
 theta_jacobian.likelyr_multinomial <- function(model, eta) {
   # θ = softmax(z) with z = V η. The softmax Jacobian is dθ/dz = diag(θ) − θ θᵀ, and dz/dη = V, so by the chain rule
   # dθ/dη = (diag(θ) − θ θᵀ) V: J rows (one per category), J − 1 columns (one per η coordinate).
@@ -191,6 +199,7 @@ theta_jacobian.likelyr_multinomial <- function(model, eta) {
 # Points for checks ------------------------------------------------------------
 
 #' @noRd
+#' @exportS3Method
 boundary_points.likelyr_multinomial <- function(model) {
   # Edge points where user psi functions typically break (log(0), 0/0, ...):
   #   - the J vertices: one θ_j = 1, the rest 0;
@@ -205,6 +214,7 @@ boundary_points.likelyr_multinomial <- function(model) {
 }
 
 #' @noRd
+#' @exportS3Method
 nearby_points.likelyr_multinomial <- function(model, theta) {
   # For each category j, move 5% of the way from theta toward a target that leans toward category j: halfway between
   # the vertex e_j and the uniform point u. A weighted average of points on the simplex stays on the simplex, and
@@ -222,6 +232,7 @@ nearby_points.likelyr_multinomial <- function(model, theta) {
 }
 
 #' @noRd
+#' @exportS3Method
 in_interior.likelyr_multinomial <- function(model, theta) {
   # Interior of the simplex: every probability strictly positive.
   all(theta > 0)
@@ -230,6 +241,7 @@ in_interior.likelyr_multinomial <- function(model, theta) {
 # Defaults and simulation ------------------------------------------------------
 
 #' @noRd
+#' @exportS3Method
 default_omega_dist.likelyr_multinomial <- function(model) {
   # ESTIMAND: the default π for this model, used whenever the user gives no omega_dist (DESIGN-DECISIONS.md §2):
   # Dirichlet(1), flat on the simplex, conditioned on the level set.
@@ -237,6 +249,7 @@ default_omega_dist.likelyr_multinomial <- function(model) {
 }
 
 #' @noRd
+#' @exportS3Method
 generate_data.likelyr_multinomial <- function(model, theta, n) {
   # One dataset of n observations with probabilities theta, as a count vector named like the model's data.
   # Used by simulation (§5a); checking n and theta belongs to simulate(), where they come in from the user.

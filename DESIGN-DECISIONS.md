@@ -193,7 +193,8 @@ writes either kind inside their own ψ.
 - **[D] No built-in estimands** (2026-12-27, Tim: estimands are user-specific; the package is general purpose; models
   like the multinomial are fine to build in, estimands are not). Entropy, Simpson etc. appear only in examples,
   vignettes and tests. Not even thin presets: the general path is the only path, so it is exercised from the start.
-- **[D] `estimand(psi, grad = NULL, name, shape = "unknown")` is the single way in.**
+- **[D] `estimand(psi, name, range, grad = NULL, shape = "unknown")` is the single way in** (argument order
+  revised 2026-12-30: the required arguments first).
   - `psi`: a function **callable with one argument**, `psi(theta)`, returning one finite number (2026-12-29: extra
     arguments with defaults and `...` are allowed, e.g. `function(theta, x0 = c(...))`, a natural way to keep
     constants self-contained; a second argument without a default is refused). `theta` is the model's parameter **in the
@@ -206,6 +207,18 @@ writes either kind inside their own ψ.
     weights through −log‖∇ψ‖). For constrained parameters (the simplex) the user gives the gradient of the formula
     as written; the package handles the constraint by working with ∇_η ψ (§3), and compares gradients in η.
   - `name`: required, non-empty; used in printouts, results and the YAML.
+  - **[D] `range` (2026-12-30): required, from `psi_range(bounds, closed)`.** The package can't know the range of a
+    user-defined ψ, so the user states it (Tim: force the user to supply it).
+    - `bounds`: either two numbers `c(lower, upper)` (lower < upper, `-Inf`/`Inf` allowed), or a function of the model
+      returning them, for ranges that depend on the model, e.g. entropy's
+      `function(model) c(0, log(n_params(model)))`. `n_params()` is exported for this.
+    - `closed`: required, `c(lower, upper)` flags: whether ψ actually takes each endpoint. An infinite endpoint must
+      be excluded. Bounds and flags are kept together in one object (Tim's choice over two separate arguments).
+    - **Checks:** the bounds and flags on their own (`psi_range()`); a function's result once the model is known
+      (`experiment()`); ψ̂ inside the range; ψ at nearby, edge and random points inside it (a spot check that can
+      only refute; edge points catch an attained endpoint wrongly marked excluded); every grid point inside it,
+      respecting the flags.
+    - The resolved range is stored in the experiment (`psi_bounds`).
   - `shape`: `"unknown"` (default), `"linear"`, `"quasi_concave"`, `"quasi_convex"`. A solver hint only: it can't
     change the estimand's definition, but a wrong declaration could make the solver miss the global optimum
     silently. So a declared shape is **spot-checked** on random pairs (e.g. quasi-concave:
@@ -217,8 +230,7 @@ writes either kind inside their own ψ.
     matches the numerical one; ∇ψ(θ̂) ≠ 0; a declared shape survives the spot check. Each failure names the check
     and the θ.
   - **Returns** class `likelyr_estimand`: `psi`, `grad`, `name`, `shape`, and the gradient's source.
-  - **Not arguments:** the range of ψ (for the default grid; computed numerically later or supplied via the grid
-    [O]) and the sampler's centre ([O], §8).
+  - **Not an argument:** the sampler's centre ([O], §8).
   - **Usable in practice** = passes these checks **and** the sampler can verify it covers the level set (each ray
     from the centre crosses {ψ = ψ̂} exactly once, checked at run time; failure stops loudly).
 - **[P] Three ways in:**
@@ -448,6 +460,9 @@ including YAML config files for documentation.
    slice, the default is decided once profiles can be computed).
 10. **The sampler's centre for an arbitrary ψ:** a point from which every ray crosses {ψ = ψ̂} exactly once. Hand-
     derived for entropy/Simpson (the uniform point); unknown in general. The thin slice uses the uniform point.
-11. The range of ψ for an arbitrary estimand (needed for a default grid).
+11. ~~The range of ψ for an arbitrary estimand~~ **decided 2026-12-30:** the user supplies it with `psi_range()`
+    (§5). **New, for `branch.R`:** an included endpoint may be a grid point, where the level set collapses (entropy
+    0: the vertices) and branches are degenerate (log-likelihood usually −∞). The branch solver must treat that as
+    a legitimate value, not a failure.
 12. The π-concentration warning threshold: calibrate once the sampler exists (§2; starting guess 90% of mass on
     < 20–30% of the level set).

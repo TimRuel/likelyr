@@ -10,6 +10,9 @@ likelyr_control(
   seed = NULL,
   tol = 1e-08,
   max_eval = 2000,
+  local_solver = "SLSQP",
+  local_tol = 1e-06,
+  n_starts = 5,
   concentration_threshold = 0.25,
   critical_tol = 1e-06,
   grad_tol = 1e-05,
@@ -28,9 +31,18 @@ increasing, at least 3 points. For now required: the automatic default is still 
 and recorded so results can be reproduced.
 \emph{Numerics only.}}
 
-\item{tol}{Relative tolerance for the branch solver. \emph{Numerics only.}}
+\item{tol}{Relative tolerance on the parameters for the branch solver, \code{nloptr::auglag()} (its \code{xtol_rel}).
+\emph{Numerics only.}}
 
-\item{max_eval}{Maximum function evaluations per branch solve. \emph{Numerics only.}}
+\item{max_eval}{Maximum function evaluations per branch solve (\code{maxeval}). \emph{Numerics only.}}
+
+\item{local_solver}{The local solver \code{nloptr::auglag()} uses: \code{"SLSQP"} (default), \code{"LBFGS"}, \code{"MMA"} or
+\code{"COBYLA"}. \emph{Numerics only.}}
+
+\item{local_tol}{Tolerance for the local solver (\code{localtol}). \emph{Numerics only.}}
+
+\item{n_starts}{Number of starting points per branch solve; the solution with the highest objective is kept, to
+find the global maximum. \emph{Numerics only.}}
 
 \item{concentration_threshold}{Warn when 90\% of \eqn{\pi}'s mass lies on less than this fraction of the level
 set. Only controls a warning. \emph{Numerics only.}}

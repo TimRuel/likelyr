@@ -28,8 +28,14 @@
 #' @param seed Whole number seeding the draws (any value `set.seed()` accepts, including 0). If `NULL`, one is chosen
 #'   and recorded so results can be reproduced.
 #'   *Numerics only.*
-#' @param tol Relative tolerance for the branch solver. *Numerics only.*
-#' @param max_eval Maximum function evaluations per branch solve. *Numerics only.*
+#' @param tol Relative tolerance on the parameters for the branch solver, `nloptr::auglag()` (its `xtol_rel`).
+#'   *Numerics only.*
+#' @param max_eval Maximum function evaluations per branch solve (`maxeval`). *Numerics only.*
+#' @param local_solver The local solver `nloptr::auglag()` uses: `"SLSQP"` (default), `"LBFGS"`, `"MMA"` or
+#'   `"COBYLA"`. *Numerics only.*
+#' @param local_tol Tolerance for the local solver (`localtol`). *Numerics only.*
+#' @param n_starts Number of starting points per branch solve; the solution with the highest objective is kept, to
+#'   find the global maximum. *Numerics only.*
 #' @param concentration_threshold Warn when 90% of \eqn{\pi}'s mass lies on less than this fraction of the level
 #'   set. Only controls a warning. *Numerics only.*
 #' @param critical_tol Relative tolerance for "the gradient of \eqn{\psi} at the estimate is zero" (the estimate is
@@ -49,6 +55,9 @@ likelyr_control <- function(grid = NULL,
                             seed = NULL,
                             tol = 1e-8,
                             max_eval = 2000,
+                            local_solver = "SLSQP",
+                            local_tol = 1e-6,
+                            n_starts = 5,
                             concentration_threshold = 0.25,
                             critical_tol = 1e-6,
                             grad_tol = 1e-5,
@@ -77,6 +86,9 @@ likelyr_control <- function(grid = NULL,
     seed_chosen = seed_chosen,
     tol = tol,
     max_eval = max_eval,
+    local_solver = local_solver,
+    local_tol = local_tol,
+    n_starts = n_starts,
     concentration_threshold = concentration_threshold,
     critical_tol = critical_tol,
     grad_tol = grad_tol,
@@ -116,8 +128,8 @@ validate_control <- function(control) {
     )
   }
   fields <- c(
-    "grid", "draws", "seed", "seed_chosen", "tol", "max_eval", "concentration_threshold", "critical_tol",
-    "grad_tol", "shape_pairs", "defaulted"
+    "grid", "draws", "seed", "seed_chosen", "tol", "max_eval", "local_solver", "local_tol", "n_starts",
+    "concentration_threshold", "critical_tol", "grad_tol", "shape_pairs", "defaulted"
   )
   missing_fields <- setdiff(fields, names(control))
   if (length(missing_fields) > 0) {
@@ -151,6 +163,17 @@ validate_control <- function(control) {
   check_flag(control[["seed_chosen"]], arg = "seed_chosen")
   check_number(control[["tol"]], arg = "tol", lower = 0, inclusive = FALSE)
   check_count(control[["max_eval"]], arg = "max_eval")
+  solvers <- c("SLSQP", "LBFGS", "MMA", "COBYLA")
+  if (!is.character(control[["local_solver"]]) || length(control[["local_solver"]]) != 1 ||
+    !(control[["local_solver"]] %in% solvers)) {
+    stop(
+      "`local_solver` must be one of ", paste0("\"", solvers, "\"", collapse = ", "), ", not ",
+      describe_value(control[["local_solver"]]), ".",
+      call. = FALSE
+    )
+  }
+  check_number(control[["local_tol"]], arg = "local_tol", lower = 0, inclusive = FALSE)
+  check_count(control[["n_starts"]], arg = "n_starts")
   check_number(control[["concentration_threshold"]], arg = "concentration_threshold", lower = 0, upper = 1,
     inclusive = FALSE
   )
@@ -176,6 +199,9 @@ print.likelyr_control <- function(x, ...) {
            if (x[["seed_chosen"]]) "  (chosen automatically; pass it as `seed` to reproduce)" else ""),
     paste0("  solver tol:              ", format(x[["tol"]]), mark("tol")),
     paste0("  solver max_eval:         ", x[["max_eval"]], mark("max_eval")),
+    paste0("  local_solver:            ", x[["local_solver"]], mark("local_solver")),
+    paste0("  local_tol:               ", format(x[["local_tol"]]), mark("local_tol")),
+    paste0("  n_starts:                ", x[["n_starts"]], mark("n_starts")),
     paste0("  concentration_threshold: ", x[["concentration_threshold"]], mark("concentration_threshold")),
     paste0("  critical_tol:            ", format(x[["critical_tol"]]), mark("critical_tol")),
     paste0("  grad_tol:                ", format(x[["grad_tol"]]), mark("grad_tol")),

@@ -233,6 +233,14 @@ nearby_points.likelyr_multinomial <- function(model, theta) {
 
 #' @noRd
 #' @exportS3Method
+in_parameter_space.likelyr_multinomial <- function(model, theta) {
+  # On the simplex: non-negative probabilities summing to 1, up to rounding (theta computed elsewhere, e.g. y / n,
+  # sums to 1 only within floating-point error).
+  all(theta >= 0) && abs(sum(theta) - 1) < 1e-8
+}
+
+#' @noRd
+#' @exportS3Method
 in_interior.likelyr_multinomial <- function(model, theta) {
   # Interior of the simplex: every probability strictly positive.
   all(theta > 0)

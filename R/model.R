@@ -105,6 +105,18 @@ eta_from_theta <- function(model, theta) UseMethod("eta_from_theta")
 #' @noRd
 theta_jacobian <- function(model, eta) UseMethod("theta_jacobian")
 
+#' Is a parameter value in the parameter space at all (interior or edge)?
+#'
+#' Used where users evaluate the likelihood at a theta they chose (L(ex)(theta)): a theta outside the space (e.g.
+#' probabilities not summing to 1) would give a meaningless number. Not used in hot paths: the package's own theta
+#' values come from theta_from_eta(), which only produces valid points.
+#'
+#' @param model A `likelyr_model`.
+#' @param theta A numeric vector of length n_params(model).
+#' @return TRUE or FALSE.
+#' @noRd
+in_parameter_space <- function(model, theta) UseMethod("in_parameter_space")
+
 #' Is a parameter value strictly inside the parameter space?
 #'
 #' The theta <-> eta maps only exist in the interior, so checks that work in eta (gradients) use this to pick their
@@ -241,6 +253,16 @@ theta_jacobian.default <- function(model, eta) {
   stop(
     "model class `", class(model)[1], "` doesn't implement theta_jacobian(). ",
     "Define theta_jacobian.", class(model)[1], "() for this model.",
+    call. = FALSE
+  )
+}
+
+#' @noRd
+#' @exportS3Method
+in_parameter_space.default <- function(model, theta) {
+  stop(
+    "model class `", class(model)[1], "` doesn't implement in_parameter_space(). ",
+    "Define in_parameter_space.", class(model)[1], "() for this model.",
     call. = FALSE
   )
 }

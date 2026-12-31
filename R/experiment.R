@@ -100,15 +100,21 @@ experiment <- function(model, estimand, omega_dist = NULL, control = NULL) {
     shape_pairs = control[["shape_pairs"]]
   )
 
-  # 6. The grid, from control (its own checks ran in validate_control()), must lie inside the range of ψ, respecting
-  # which endpoints are included: a grid point outside it is a value ψ can't take, so no branch could exist there.
+  # 6. The grid, from control (its own checks ran in validate_control()), must lie STRICTLY inside the range of ψ.
+  #  - Outside the range is a value ψ can't take, so no branch could exist there.
+  #  - At an endpoint, even one ψ attains (closed), the level set lies on the edge of the parameter space (entropy 0:
+  #    the vertices), which in η is at infinity: the solver can't reach it, and the branch value is a limit. Refused
+  #    for now (DESIGN-DECISIONS.md §4, 2026-12-31); computing endpoint branches specially can be revisited.
   grid <- control[["grid"]]
-  outside <- which(!in_psi_range(grid, psi_bounds))
+  open_bounds <- list(bounds = psi_bounds[["bounds"]], closed = c(FALSE, FALSE))
+  outside <- which(!in_psi_range(grid, open_bounds))
   if (length(outside) > 0) {
+    at_endpoint <- grid[outside[1]] %in% psi_bounds[["bounds"]]
     stop(
-      "the psi grid goes outside the range of estimand \"", estimand[["name"]], "\" ", format_psi_range(psi_bounds),
-      ": grid point ", outside[1], " is ", format(grid[outside[1]], digits = 6),
-      if (length(outside) > 1) paste0(" (", length(outside) - 1, " more outside)"), ". Adjust the grid.",
+      "the psi grid must lie strictly inside the range of estimand \"", estimand[["name"]], "\" ",
+      format_psi_range(psi_bounds), ", but grid point ", outside[1], " is ", format(grid[outside[1]], digits = 6),
+      if (at_endpoint) " (an endpoint: branches there can't be computed yet)" else "",
+      if (length(outside) > 1) paste0(" (", length(outside) - 1, " more not strictly inside)"), ". Adjust the grid.",
       call. = FALSE
     )
   }
@@ -160,6 +166,68 @@ new_experiment <- function(model, estimand, omega_dist, omega_dist_is_default, c
     ),
     class = "likelyr_experiment"
   )
+}
+
+# Validation ---------------------------------------------------------------
+
+#' Check an experiment by itself
+#'
+#' For functions that receive an experiment built earlier (L(), and through it profile() and integrate()): the
+#' object may have been edited after experiment() built it, loaded from an older saved version, or assembled by hand.
+#' Re-runs every piece's validator, and checks the experiment's own fields are present and consistent. Cheap, and
+#' run once per call at the boundary, never in an inner loop.
+#'
+#' The checks that need the model and estimand together (check_estimand(), the range and grid checks) aren't re-run:
+#' they evaluate psi many times, and experiment() already ran them on these exact pieces. If a piece was edited, its
+#' own validator, or the grid consistency check below, catches the common cases.
+#'
+#' Fails loudly: each failed check names the field.
+#' @param ex A `likelyr_experiment`.
+#' @return `ex`, invisibly.
+#' @noRd
+validate_experiment <- function(ex) {
+  # 1. It's an experiment with every field new_experiment() sets.
+  if (!is.list(ex) || !inherits(ex, "likelyr_experiment")) {
+    stop("`ex` must be an experiment (from experiment()), not ", describe_value(ex), ".", call. = FALSE)
+  }
+  fields <- c(
+    "model", "estimand", "omega_dist", "omega_dist_is_default", "control", "theta_hat", "psi_hat", "psi_bounds",
+    "grid", "results", "call"
+  )
+  missing_fields <- setdiff(fields, names(ex))
+  if (length(missing_fields) > 0) {
+    stop(
+      "experiment is missing field(s): ", paste0("`", missing_fields, "`", collapse = ", "),
+      ". It may come from an older version of likelyr; rebuild it with experiment().",
+      call. = FALSE
+    )
+  }
+
+  # 2. Each piece, by its own validator.
+  validate_model(ex[["model"]])
+  validate_estimand(ex[["estimand"]])
+  validate_omega_dist(ex[["omega_dist"]])
+  validate_control(ex[["control"]])
+
+  # 3. The derived fields are consistent with the pieces. An edit to one without the other (e.g. changing the grid in
+  #    control but not ex$grid) would make the experiment disagree with itself.
+  check_flag(ex[["omega_dist_is_default"]], arg = "omega_dist_is_default")
+  check_number(ex[["psi_hat"]], arg = "psi_hat")
+  if (!identical(ex[["grid"]], ex[["control"]][["grid"]])) {
+    stop(
+      "the experiment's `grid` differs from its control settings' grid (it was edited after construction). ",
+      "Change choices with update(ex, control = ...), which rebuilds the experiment.",
+      call. = FALSE
+    )
+  }
+  if (!identical(ex[["theta_hat"]], theta_hat(ex[["model"]]))) {
+    stop(
+      "the experiment's `theta_hat` doesn't match its model's data (it was edited after construction). ",
+      "Change choices with update(ex, model = ...), which rebuilds the experiment.",
+      call. = FALSE
+    )
+  }
+  invisible(ex)
 }
 
 # Recording results ----------------------------------------------------------

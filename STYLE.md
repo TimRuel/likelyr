@@ -72,6 +72,18 @@ check that belongs to one function alone stays inline.
   `check_count()`, ...). Each takes the argument's name (`arg = "name"`) so its message names the argument and
   what it got.
 - Validators return their input invisibly on success and stop otherwise.
+- **Validate once at the boundary, never in an inner loop.** Functions users call (constructors, `experiment()`,
+  `L()`, and what users evaluate by hand, like `L(ex)(theta)`) check their inputs. Hot paths (the branch solver, the
+  sampler, aggregation) call internal functions directly, e.g. the model's `log_lik()`, never the user-facing
+  wrappers, and add no per-call checks: everything they use was validated up front, and the θ values they create
+  come from the package's own maps. A few microseconds per call is invisible to a user but adds up to tens of seconds
+  over the millions of evaluations in one integrated likelihood.
+
+## S3 methods
+
+Every S3 method is registered, or R can't find it when the generic is called from outside the package: `@export` for
+methods of exported or base generics (`print`, `format`, `n_params`), `@exportS3Method` for methods of internal
+generics (`theta_hat`, `log_lik`, ...). Run `devtools::document()` after adding one.
 
 ## Error messages
 

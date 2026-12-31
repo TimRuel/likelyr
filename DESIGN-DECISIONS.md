@@ -140,6 +140,9 @@ writes either kind inside their own ψ.
 ## 4. Numerics layer
 
 **Branch solving:**
+- **[D] (2026-12-31) The solver is a general constrained optimizer: `nloptr::auglag()`** (Tim: the function he has
+  had the most success with; alternatives need a strong case). Not the multinomial-specific two-root enumeration,
+  which stays as a test oracle. One solver serves every model, so it works through the model contract only.
 - **[P]** Find the distinct peaks at a few ψ values, follow each by continuation, and at each ψ keep the path with the
   highest E_ω[ℓ].
 - **[D] (2026-12-27)** An estimand may declare a shape through `estimand(shape = )`; the default is "unknown", and a

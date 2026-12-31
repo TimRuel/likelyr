@@ -157,6 +157,38 @@ writes either kind inside their own ψ.
   5. **Settings in `likelyr_control()`:** `local_solver = "SLSQP"`, `local_tol = 1e-6`, `n_starts`, next to `tol`
      (→ `xtol_rel`, 1e-8) and `max_eval` (2000). Also `deprecatedBehavior = FALSE`. All numerics only.
   6. **nloptr is the first entry in Imports.** Run R via PowerShell (nloptr segfaults under Git Bash).
+- **[D] (2026-12-31) Further solver details:**
+  - **The objective is scaled by 1/n**, n = the number of observations in the observed data (a new model generic
+    `n_obs()`; multinomial: Σ y_j). E_ω[ℓ]/n = Σ ω_j log θ_j no longer depends on the sample size, so the solver's
+    tolerances mean the same for n = 60 and n = 6,000. Same maximizer. Only the solver's objective is scaled; the
+    branch value stays the observed ℓ(θ*; y).
+  - **Feasibility:** a solution counts as on the constraint when |ψ(θ*) − ψ_g| ≤ `constraint_tol` · (1 + |ψ_g|),
+    `constraint_tol = 1e-6` in `likelyr_control()` (numerics). Rationale: an error δ in ψ shifts a branch by about
+    (branch slope) × δ ≈ 1e-4 in log-likelihood for n = 60, negligible next to Monte Carlo error. Tighter than the
+    legacy `resid_tol = 1e-4`; loosen the default if auglag() can't reach it (failures are loud either way).
+  - **Traversal:** `branch_curve()` starts at the grid point nearest ψ̂ and moves outward in both directions,
+    passing each solution to the next point as an extra start (continuation).
+- **[D] (2026-12-31) No pre-screening of ω.** The legacy preprocessing step (find each branch's mode, check it
+  exists, isn't at a range endpoint and has no oscillating neighbours, and otherwise discard ω and draw another) is
+  not carried over. Discarding ω by how its branch looks averages over π restricted to "nice" ω, not π: a different
+  estimand, one that also depends on the grid (a control setting), and a direct breach of the no-thumb rule (§1).
+  Bad behaviour is handled by cause instead:
+  - **Numerical failure** (local optima, jumps between peaks): continuation, multistart, and the certificate below.
+  - **Genuine branch features** (a maximum near a range edge, non-concavity): part of the definition; reported,
+    never removed.
+  - **Monte Carlo noise:** more draws, and the MC error reported.
+- **[D] (2026-12-31) The V(c) monotonicity certificate.** For a concave model (multinomial, Poisson), the optimal
+  objective V(c) = max E_ω[ℓ] over {ψ = c} is non-increasing as c moves away from ψ̂ in either direction. (Proof
+  sketch for c > ψ̂: if some θ with ψ(θ) > c beat V(c), the segment from ω, the unconstrained maximizer, to θ crosses
+  {ψ = c}, and by concavity the crossing point beats V(c) too, a contradiction; so V(c) is the maximum over the
+  shrinking sets {ψ ≥ c}.) So if the computed V(c) rises moving away from ψ̂, the solver missed the global maximum
+  there: a certificate of numerical failure, not a judgment about shape. Response in `branch_curve()`: re-solve that
+  grid point with more starts (including the higher neighbour's solution); if it still fails, an **error** naming ω
+  and ψ_g. Never a discard. Unavailable for models not declared concave; there only diagnostics remain.
+- **[D] (2026-12-31) Shape is diagnosed and reported, never enforced:** per-branch shape (where its maximum is,
+  monotone on each side) and IL shape (single peak, concavity) in `diagnostics()`. **Coverage simulations are the
+  test** of whether correctly computed ILs support good inference (the expectation: most legacy jaggedness was
+  numerical and disappears with correct global-maximum branches).
 - **[D] (2026-12-31) Grid points must lie strictly inside the range of ψ, for now**, even at an endpoint marked
   included. At an included endpoint the level set is on the edge of the parameter space (entropy 0: the vertices),
   which in η is at infinity, so `auglag()` can't reach it and the branch value there is a limit. Refusing such grid

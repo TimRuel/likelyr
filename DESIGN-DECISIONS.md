@@ -143,6 +143,26 @@ writes either kind inside their own ψ.
 - **[D] (2026-12-31) The solver is a general constrained optimizer: `nloptr::auglag()`** (Tim: the function he has
   had the most success with; alternatives need a strong case). Not the multinomial-specific two-root enumeration,
   which stays as a test oracle. One solver serves every model, so it works through the model contract only.
+- **[D] (2026-12-31) How `auglag()` is used**, starting from the legacy settings that worked:
+  1. **Solve in η.** The only constraint is the equality ψ(θ(η)) = ψ_g; no sum-to-one constraint, no bounds, no
+     inequality constraints (every η maps to a valid θ).
+  2. **Analytic gradients:** a new model generic `log_lik_grad(model, theta, data)` (multinomial: `data / theta`),
+     converted to η by the chain rule like `psi_gradient()`; the constraint's gradient is `psi_gradient()`.
+  3. **Global maximum, thin slice: multistart.** A few deterministic starting points (ω itself, the uniform point,
+     a few random interior points); keep the solution with the highest **E_ω[ℓ]** (the objective), never ranked by
+     observed ℓ (the legacy envelope bug). Peak-following later.
+  4. **Success and failure:** each solve is verified (|ψ(θ*) − ψ_g| within tolerance, finite objective). Failed
+     starts don't count; if every start fails, an **error** naming ω and ψ_g, never NA or a skipped value. If no start
+     gets close to ψ_g, the message suggests the stated range may be too wide.
+  5. **Settings in `likelyr_control()`:** `local_solver = "SLSQP"`, `local_tol = 1e-6`, `n_starts`, next to `tol`
+     (→ `xtol_rel`, 1e-8) and `max_eval` (2000). Also `deprecatedBehavior = FALSE`. All numerics only.
+  6. **nloptr is the first entry in Imports.** Run R via PowerShell (nloptr segfaults under Git Bash).
+- **[D] (2026-12-31) Grid points must lie strictly inside the range of ψ, for now**, even at an endpoint marked
+  included. At an included endpoint the level set is on the edge of the parameter space (entropy 0: the vertices),
+  which in η is at infinity, so `auglag()` can't reach it and the branch value there is a limit. Refusing such grid
+  points (clearly, in `experiment()`) is simple and honest; computing endpoint branches specially can be revisited.
+  This narrows the earlier "an included endpoint may be a grid point" (§5); `closed` still matters for checking ψ
+  against the range.
 - **[P]** Find the distinct peaks at a few ψ values, follow each by continuation, and at each ψ keep the path with the
   highest E_ω[ℓ].
 - **[D] (2026-12-27)** An estimand may declare a shape through `estimand(shape = )`; the default is "unknown", and a
@@ -219,8 +239,8 @@ writes either kind inside their own ψ.
       be excluded. Bounds and flags are kept together in one object (Tim's choice over two separate arguments).
     - **Checks:** the bounds and flags on their own (`psi_range()`); a function's result once the model is known
       (`experiment()`); ψ̂ inside the range; ψ at nearby, edge and random points inside it (a spot check that can
-      only refute; edge points catch an attained endpoint wrongly marked excluded); every grid point inside it,
-      respecting the flags.
+      only refute; edge points catch an attained endpoint wrongly marked excluded); every grid point inside it.
+      **Grid points strictly inside, for now (2026-12-31, §4):** an endpoint is refused even when included.
     - The resolved range is stored in the experiment (`psi_bounds`).
   - `shape`: `"unknown"` (default), `"linear"`, `"quasi_concave"`, `"quasi_convex"`. A solver hint only: it can't
     change the estimand's definition, but a wrong declaration could make the solver miss the global optimum
@@ -464,8 +484,7 @@ including YAML config files for documentation.
 10. **The sampler's centre for an arbitrary ψ:** a point from which every ray crosses {ψ = ψ̂} exactly once. Hand-
     derived for entropy/Simpson (the uniform point); unknown in general. The thin slice uses the uniform point.
 11. ~~The range of ψ for an arbitrary estimand~~ **decided 2026-12-30:** the user supplies it with `psi_range()`
-    (§5). **New, for `branch.R`:** an included endpoint may be a grid point, where the level set collapses (entropy
-    0: the vertices) and branches are degenerate (log-likelihood usually −∞). The branch solver must treat that as
-    a legitimate value, not a failure.
+    (§5). Endpoint branches: grid points must be strictly inside the range for now (§4, 2026-12-31); computing
+    branches at an included endpoint (a limit, since the level set is at infinity in η) can be revisited.
 12. The π-concentration warning threshold: calibrate once the sampler exists (§2; starting guess 90% of mass on
     < 20–30% of the level set).

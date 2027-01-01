@@ -189,6 +189,45 @@ writes either kind inside their own ψ.
   monotone on each side) and IL shape (single peak, concavity) in `diagnostics()`. **Coverage simulations are the
   test** of whether correctly computed ILs support good inference (the expectation: most legacy jaggedness was
   numerical and disappears with correct global-maximum branches).
+- **[D] (2027-01-01) The ψ grid is a lattice anchored at ψ̂; its extent comes from the curves themselves.**
+  Replaces "the grid is fixed when the experiment is built" and the required user grid.
+  - **Lattice:** ψ̂ + k·step_up above ψ̂ and ψ̂ − k·step_down below (k = 1, 2, ...), plus ψ̂ itself. Anchored at ψ̂
+    because: every branch's solution at ψ̂ is ω itself (no solve: branch value ℓ(ω; y)); the profile's maximum is
+    exactly on the grid; and the walk starts at a solved point. The profile and every integration branch use the
+    same lattice, so pointwise averaging and profile/IL comparison need no interpolation. Stored in the experiment
+    (anchor and the two steps); each operation decides its own extent on it.
+  - **Steps, derived from the data (default):** one-sided curvature of the profile at ψ̂, from one-sided second
+    differences (two extra branch solves per side, in `experiment()`), gives each side's standard error; each side's
+    step is set so the `ci_level` interval gets about `grid_points` (default 20) points on that side. Per side because
+    profiles are often asymmetric. **Safety net:** if a walked side ends up with fewer than 10 points inside its
+    interval, its step is halved and the midpoints filled in (existing points stay on the halved lattice; every
+    branch is evaluated at the new points, so the grid stays common). Override: `grid_step` (one number, or
+    `c(down, up)`).
+  - **The profile's extent:** walked outward from ψ̂ on each side until log PL has dropped below its maximum by more
+    than the cutoff (χ²₁,`ci_level` / 2; 3.317 at 99%) plus `grid_margin` (default 0.5).
+  - **The IL's extent, from an exact bound:** every branch value at c is ℓ(θ*; y) for some θ* with ψ(θ*) = c, and the
+    profile is the maximum of ℓ over that set, so **IL(c) ≤ PL(c) at every c**. And at ψ̂ every branch's solution is ω,
+    so IL(ψ̂) = the weighted average of L(ω), known without solving, and max IL ≥ IL(ψ̂). Hence the IL's `ci_level`
+    interval lies inside **{c : log PL(c) ≥ log IL(ψ̂) − cutoff}**; with `grid_margin` on top (which also absorbs the
+    Monte Carlo error in IL(ψ̂)), this set is the IL's grid. Computable from the profile and the draws before any
+    integration branch is solved; no per-branch stopping, so no ψ-dependent holes. Conservative (the profile lies
+    above the IL). If the bound reaches past where `profile()` stopped, `integrate()` extends the profile on the
+    lattice itself (one cheap branch per point).
+  - **The margin** exists so interval endpoints are bracketed by grid points, the averaged curve's smoothing isn't
+    judged at its ends, and the bound's Monte Carlo error is covered. Numerics only.
+  - **At the edge of ψ's range:** a side's walk also stops at the last lattice point strictly inside the range
+    (points within 10% of a step of an endpoint count as beyond it: θ there is almost on the edge of the parameter
+    space, where the solver struggles). The side is marked **truncated by the range**. If the curve hasn't reached
+    the cutoff on a truncated side, **the interval's boundary there is the range's endpoint**, bracket per the
+    range's `closed` flag, and the printout says so ("upper limit: the edge of the range of psi"). Limit: the last
+    stretch (under ~1.1 steps) is never evaluated, so the interval can only err wider there (conservative).
+  - **ψ̂ at an endpoint of the range** (e.g. entropy 0, all counts in one category): the anchor itself can't be solved;
+    an error in `experiment()`.
+  - **Settings in `likelyr_control()`:** `grid_step = NULL` (derived) or a number / `c(down, up)`; `grid_points = 20`;
+    `ci_level = 0.99`; `grid_margin = 0.5`. **[P]** The required `grid` argument is dropped: a hand-made grid would
+    break the anchoring and the bound's guarantee. Control over the grid is through the settings above.
+  - **Simulation:** each replicate has its own ψ̂, so its own lattice (open item 8 resolved: per replicate).
+  - `record()` compares the lattice (anchor and steps) instead of a fixed grid.
 - **[D] (2026-12-31) Grid points must lie strictly inside the range of ψ, for now**, even at an endpoint marked
   included. At an included endpoint the level set is on the edge of the parameter space (entropy 0: the vertices),
   which in η is at infinity, so `auglag()` can't reach it and the branch value there is a limit. Refusing such grid
@@ -388,10 +427,8 @@ writes either kind inside their own ψ.
   results it has recorded: `print`, `confint(x, which =, level =)`, `coef`, `plot` (several curves together), `as.data.frame` (one row per grid
   point), `diagnostics` for the IL (ESS(ψ), k̂(ψ), weights, π summary), `update`. A union-of-intervals CI is returned
   as several rows.
-- **[D] The ψ grid** (refined in §5a: fixed per dataset) is fixed when the experiment is built, so every operation uses the same grid. Overridable
-  through `control`.
-  - **[O]** The default grid. "The profile CI, widened" now needs a profile before the experiment exists; use
-    something else (e.g. the estimand range around ψ̂), or a quick coarse profile at construction.
+- **Superseded (2027-01-01):** "the ψ grid is fixed when the experiment is built" and the open default-grid item.
+  The grid is now a lattice anchored at ψ̂, with its extent decided by the curves (§4).
 - **[D/P]** Every result prints and stores: π (marked when it is the default) with an interpretable summary, the
   expectation method and its error control, the Monte Carlo error, ESS and k̂.
 - **Errors, not silent choices:** ψ̂ where ∇ψ = 0 (e.g. entropy at log J); any failed estimand check (above).
@@ -510,9 +547,8 @@ including YAML config files for documentation.
 6. Explicit sign-off on the remaining [P] items, especially the three ways in and the simulation design (§5a).
 7. Tests for the hand-derived results: ray monotonicity, the ordering result, the two-root enumeration. With no
    built-in estimands, these entropy/Simpson results live in **tests**, as oracles for the general machinery.
-8. The ψ grid in simulations: per replicate, or one per cell around ψ₀ (§5a).
-9. A separate `draw()` step before `integrate()`; the default ψ grid (§5; the grid stays required for the thin
-   slice, the default is decided once profiles can be computed).
+8. ~~The ψ grid in simulations~~ **decided 2027-01-01:** per replicate (each replicate's own lattice, §4).
+9. A separate `draw()` step before `integrate()`. (The default ψ grid: decided 2027-01-01, the lattice in §4.)
 10. **The sampler's centre for an arbitrary ψ:** a point from which every ray crosses {ψ = ψ̂} exactly once. Hand-
     derived for entropy/Simpson (the uniform point); unknown in general. The thin slice uses the uniform point.
 11. ~~The range of ψ for an arbitrary estimand~~ **decided 2026-12-30:** the user supplies it with `psi_range()`

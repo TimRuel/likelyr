@@ -27,6 +27,19 @@
 #' @noRd
 log_lik <- function(model, theta, data) UseMethod("log_lik")
 
+#' Gradient of the log-likelihood with respect to theta
+#'
+#' Used by the branch solver (with the chain rule into eta): analytic gradients are faster and more accurate than
+#' numerical ones over the millions of evaluations in one integrated likelihood. Like log_lik(), it must accept
+#' non-integer data. A hot-path function: no checks inside (STYLE.md).
+#'
+#' @param model A `likelyr_model`.
+#' @param theta The model's parameter.
+#' @param data Data in the model's form (often expected data, non-integer).
+#' @return The gradient, a vector the length of theta.
+#' @noRd
+log_lik_grad <- function(model, theta, data) UseMethod("log_lik_grad")
+
 #' Expected data under a parameter value
 #'
 #' E_ω[data], the data the model expects at parameter `omega`. With linear_in_data = TRUE, the branch objective is
@@ -44,6 +57,16 @@ expected_data <- function(model, omega) UseMethod("expected_data")
 #' @return theta_hat, in the model's documented form.
 #' @noRd
 theta_hat <- function(model) UseMethod("theta_hat")
+
+#' Number of observations in the observed data
+#'
+#' Used to scale the branch objective (E_omega[l] / n), so the solver's tolerances mean the same for any sample size
+#' (DESIGN-DECISIONS.md §4).
+#'
+#' @param model A `likelyr_model`.
+#' @return One positive number (e.g. the total count for the multinomial).
+#' @noRd
+n_obs <- function(model) UseMethod("n_obs")
 
 #' Number of parameters in a model's theta
 #'
@@ -179,10 +202,30 @@ log_lik.default <- function(model, theta, data) {
 
 #' @noRd
 #' @exportS3Method
+log_lik_grad.default <- function(model, theta, data) {
+  stop(
+    "model class `", class(model)[1], "` doesn't implement log_lik_grad(). ",
+    "Define log_lik_grad.", class(model)[1], "() for this model.",
+    call. = FALSE
+  )
+}
+
+#' @noRd
+#' @exportS3Method
 expected_data.default <- function(model, omega) {
   stop(
     "model class `", class(model)[1], "` doesn't implement expected_data(). ",
     "Define expected_data.", class(model)[1], "() for this model.",
+    call. = FALSE
+  )
+}
+
+#' @noRd
+#' @exportS3Method
+n_obs.default <- function(model) {
+  stop(
+    "model class `", class(model)[1], "` doesn't implement n_obs(). ",
+    "Define n_obs.", class(model)[1], "() for this model.",
     call. = FALSE
   )
 }

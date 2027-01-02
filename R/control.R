@@ -36,6 +36,8 @@
 #' @param local_tol Tolerance for the local solver (`localtol`). *Numerics only.*
 #' @param n_starts Number of starting points per branch solve; the solution with the highest objective is kept, to
 #'   find the global maximum. *Numerics only.*
+#' @param constraint_tol A branch solution counts as satisfying \eqn{\psi(\theta) = \psi_g} when
+#'   \eqn{|\psi(\theta) - \psi_g| \le} `constraint_tol` \eqn{\cdot (1 + |\psi_g|)}. *Numerics only.*
 #' @param concentration_threshold Warn when 90% of \eqn{\pi}'s mass lies on less than this fraction of the level
 #'   set. Only controls a warning. *Numerics only.*
 #' @param critical_tol Relative tolerance for "the gradient of \eqn{\psi} at the estimate is zero" (the estimate is
@@ -58,6 +60,7 @@ likelyr_control <- function(grid = NULL,
                             local_solver = "SLSQP",
                             local_tol = 1e-6,
                             n_starts = 5,
+                            constraint_tol = 1e-6,
                             concentration_threshold = 0.25,
                             critical_tol = 1e-6,
                             grad_tol = 1e-5,
@@ -89,6 +92,7 @@ likelyr_control <- function(grid = NULL,
     local_solver = local_solver,
     local_tol = local_tol,
     n_starts = n_starts,
+    constraint_tol = constraint_tol,
     concentration_threshold = concentration_threshold,
     critical_tol = critical_tol,
     grad_tol = grad_tol,
@@ -129,7 +133,7 @@ validate_control <- function(control) {
   }
   fields <- c(
     "grid", "draws", "seed", "seed_chosen", "tol", "max_eval", "local_solver", "local_tol", "n_starts",
-    "concentration_threshold", "critical_tol", "grad_tol", "shape_pairs", "defaulted"
+    "constraint_tol", "concentration_threshold", "critical_tol", "grad_tol", "shape_pairs", "defaulted"
   )
   missing_fields <- setdiff(fields, names(control))
   if (length(missing_fields) > 0) {
@@ -174,6 +178,7 @@ validate_control <- function(control) {
   }
   check_number(control[["local_tol"]], arg = "local_tol", lower = 0, inclusive = FALSE)
   check_count(control[["n_starts"]], arg = "n_starts")
+  check_number(control[["constraint_tol"]], arg = "constraint_tol", lower = 0, inclusive = FALSE)
   check_number(control[["concentration_threshold"]], arg = "concentration_threshold", lower = 0, upper = 1,
     inclusive = FALSE
   )
@@ -202,6 +207,7 @@ print.likelyr_control <- function(x, ...) {
     paste0("  local_solver:            ", x[["local_solver"]], mark("local_solver")),
     paste0("  local_tol:               ", format(x[["local_tol"]]), mark("local_tol")),
     paste0("  n_starts:                ", x[["n_starts"]], mark("n_starts")),
+    paste0("  constraint_tol:          ", format(x[["constraint_tol"]]), mark("constraint_tol")),
     paste0("  concentration_threshold: ", x[["concentration_threshold"]], mark("concentration_threshold")),
     paste0("  critical_tol:            ", format(x[["critical_tol"]]), mark("critical_tol")),
     paste0("  grad_tol:                ", format(x[["grad_tol"]]), mark("grad_tol")),

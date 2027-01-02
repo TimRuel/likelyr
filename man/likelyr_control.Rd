@@ -13,6 +13,7 @@ likelyr_control(
   local_solver = "SLSQP",
   local_tol = 1e-06,
   n_starts = 5,
+  constraint_tol = 1e-06,
   concentration_threshold = 0.25,
   critical_tol = 1e-06,
   grad_tol = 1e-05,
@@ -43,6 +44,9 @@ and recorded so results can be reproduced.
 
 \item{n_starts}{Number of starting points per branch solve; the solution with the highest objective is kept, to
 find the global maximum. \emph{Numerics only.}}
+
+\item{constraint_tol}{A branch solution counts as satisfying \eqn{\psi(\theta) = \psi_g} when
+\eqn{|\psi(\theta) - \psi_g| \le} \code{constraint_tol} \eqn{\cdot (1 + |\psi_g|)}. \emph{Numerics only.}}
 
 \item{concentration_threshold}{Warn when 90\% of \eqn{\pi}'s mass lies on less than this fraction of the level
 set. Only controls a warning. \emph{Numerics only.}}

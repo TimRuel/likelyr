@@ -98,6 +98,18 @@ log_lik.likelyr_multinomial <- function(model, theta, data) {
 
 #' @noRd
 #' @exportS3Method
+log_lik_grad.likelyr_multinomial <- function(model, theta, data) {
+  # d/dθ_j of Σ_k data_k log θ_k is data_j / θ_j. The gradient has one entry per category: categories with
+  # data_j = 0 contribute 0 (and skipping them avoids 0 / 0 where θ_j = 0 too). It's in θ; the solver converts it to η
+  # with the chain rule, which discards the meaningless (1, ..., 1) component. Hot path: no checks (STYLE.md).
+  grad <- numeric(length(theta))
+  observed <- data > 0
+  grad[observed] <- data[observed] / theta[observed]
+  grad
+}
+
+#' @noRd
+#' @exportS3Method
 expected_data.likelyr_multinomial <- function(model, omega) {
   # E_ω[y] = n·ω: the expected count in each category when the probabilities are ω. Non-integer in general.
   # Named like the model's data, so expected data and observed data have the same form.
@@ -112,6 +124,13 @@ theta_hat.likelyr_multinomial <- function(model) {
   # the simplex (log_lik() handles that; eta_from_theta() can't, since η would be infinite there).
   counts <- model[["data"]]
   counts / sum(counts)
+}
+
+#' @noRd
+#' @exportS3Method
+n_obs.likelyr_multinomial <- function(model) {
+  # n, the total count: the number of observations behind the counts.
+  sum(model[["data"]])
 }
 
 #' @noRd

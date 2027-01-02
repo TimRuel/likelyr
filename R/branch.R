@@ -282,115 +282,130 @@ branch_value <- function(model, estimand, omega, psi_target, control, previous =
   )
 }
 
-#' Branch values over a grid for one omega
+# Walking the lattice -----------------------------------------------------------
+
+#' The branch at psi_hat itself, without solving
 #'
-#' Solves the branch at every grid point, starting at the point nearest psi(omega) (= psi_hat) and walking outward on
-#' each side, each solve starting from the previous point's solution (continuation). The profile is this with
-#' omega = theta_hat.
+#' At psi_hat, the branch objective's unconstrained maximizer theta = omega already satisfies the constraint (omega is
+#' on the level set), so the branch's solution is omega: value l(omega; y), objective E_omega[l](omega) / n. This is
+#' also V's ceiling for the certificate.
 #'
-#' The V(c) certificate (DESIGN-DECISIONS.md §4), checked as the walk goes, for concave models: the optimal objective
-#' V(c) can't rise moving away from psi_hat, and a computed V can only fall short of the true one. So if V rises from
-#' an inner point to the next one out, the INNER point missed its global maximum. Repair: re-solve the inner point with
-#' the outer point's solution as an extra start (it sits on the better peak) and twice the random starts; then check
-#' the repaired point against its own inner neighbour, cascading inward as needed. Outer points are never touched.
-#' If a repair doesn't remove the violation: an error naming omega, both grid points and both V values. Never a
-#' discard. Repairs are counted and returned (for diagnostics): many repairs mean the starts keep missing a peak, the
-#' signal that peak-following is needed.
+#' @param model A `likelyr_model`.
+#' @param omega A point on the level set.
+#' @return A list shaped like branch_value()'s result.
+#' @noRd
+branch_at_anchor <- function(model, omega) {
+  list(
+    theta = omega,
+    eta = if (in_interior(model, omega)) eta_from_theta(model, omega) else NULL,
+    objective = log_lik(model, omega, expected_data(model, omega)) / n_obs(model),
+    value = log_lik(model, omega, model[["data"]]),
+    n_feasible = NA_integer_
+  )
+}
+
+#' Solve one side of a branch curve, outward from the anchor
 #'
-#' A ceiling also applies to every point: V(psi_hat) is the objective at omega itself, computed exactly (no solve), and
-#' no computed V can exceed it.
+#' Solves the points in order (each starting from the previous point's solution: continuation), reusing any already
+#' solved (so halving a side only solves the new midpoints). For concave models, the V(c) certificate is checked as it
+#' goes (DESIGN-DECISIONS.md §4): V can't rise moving away from psi_hat, and a computed V can only fall short of the
+#' true one, so a rise from an inner point to the next one out means the INNER point missed its global maximum. It is
+#' re-solved with the outer point's solution as an extra start and twice the random starts, then checked against its
+#' own inner neighbour, cascading inward. The anchor (psi_hat) is exact, so a point rising above it is an error. If a
+#' repair doesn't remove a violation: an error naming omega, both points and both V values. Never a discard.
 #'
 #' @param model,estimand,control As in branch_value().
 #' @param omega The branch's point on the level set.
-#' @param grid The psi grid (strictly inside the range of psi).
-#' @return A list: `value` (observed branch values, one per grid point), `objective` (V at each grid point, scaled by
-#'   1/n), `theta` (the maximizers, a list), `repairs` (how many certificate repairs were made). No NAs: a failure
-#'   stops.
+#' @param anchor The result at psi_hat, from branch_at_anchor().
+#' @param anchor_psi psi_hat.
+#' @param points The side's psi values, ordered outward (not including psi_hat).
+#' @param known Optional list from an earlier call (`psi`, `results`) whose points are reused, not re-solved.
+#' @return A list: `psi` (the points), `results` (one per point, as branch_value()), `repairs` (count).
 #' @noRd
-branch_curve <- function(model, estimand, omega, grid, control) {
-  n_grid <- length(grid)
-  results <- vector("list", n_grid)
+solve_side <- function(model, estimand, omega, anchor, anchor_psi, points, control, known = NULL) {
+  certify <- isTRUE(model[["concave"]])
+  slack <- function(v) 1e-7 * (1 + abs(v)) # a rise smaller than this is rounding, not a missed peak
+  psi <- c(anchor_psi, points)
+  res <- vector("list", length(psi))
+  res[[1]] <- anchor
   repairs <- 0L
 
-  # Rounding allowance for the certificate: a rise smaller than this is solver noise, not a missed peak.
-  slack <- function(v) 1e-7 * (1 + abs(v))
+  v <- function(k) res[[k]]$objective
 
-  # The ceiling: V(psi_hat) = the scaled objective at omega itself.
-  ceiling_v <- log_lik(model, omega, expected_data(model, omega)) / n_obs(model)
-
-  solve_at <- function(i, previous = NULL, extra_starts = NULL, ctl = control) {
-    branch_value(model, estimand, omega, grid[i], ctl, previous = previous, extra_starts = extra_starts)
-  }
-  v_at <- function(i) results[[i]]$objective
-
-  # Repair the point at position k of a side (the inner one of a violating pair), then cascade inward.
-  # `side` lists grid indices from the start point outward.
-  repair_inward <- function(side, k) {
-    while (k >= 1) {
-      inner <- side[k]
-      outer <- side[k + 1]
-      if (!(v_at(outer) > v_at(inner) + slack(v_at(inner)))) {
-        return(invisible(NULL)) # consistent: the cascade stops
+  # Check the pair (k - 1, k) and repair inward while needed. Position 1 is the anchor: exact, never re-solved.
+  repair_inward <- function(k) {
+    while (k >= 2) {
+      inner <- k - 1
+      if (!(v(k) > v(inner) + slack(v(inner)))) {
+        return(invisible(NULL))
+      }
+      if (inner == 1) {
+        stop(
+          "branch solver inconsistent for omega = ", format_theta(omega), ": the optimal objective at psi = ",
+          format(psi[k], digits = 6), " exceeds its maximum possible value (at psi_hat, omega itself). This points ",
+          "to a constraint not actually satisfied; try a smaller constraint_tol.",
+          call. = FALSE
+        )
       }
       more <- control
       more[["n_starts"]] <- 2 * control[["n_starts"]]
-      repaired <- solve_at(inner, extra_starts = list(results[[outer]]$eta), ctl = more)
+      repaired <- branch_value(model, estimand, omega, psi[inner], more, extra_starts = list(res[[k]]$eta))
       repairs <<- repairs + 1L
-      if (repaired$objective > v_at(inner)) {
-        results[[inner]] <<- repaired
+      if (repaired$objective > v(inner)) {
+        res[[inner]] <<- repaired
       }
-      if (v_at(outer) > v_at(inner) + slack(v_at(inner))) {
+      if (v(k) > v(inner) + slack(v(inner))) {
         stop(
           "branch solver inconsistent for omega = ", format_theta(omega), ": the optimal objective rises from psi = ",
-          format(grid[inner], digits = 6), " (", format(v_at(inner), digits = 8), ") to psi = ",
-          format(grid[outer], digits = 6), " (", format(v_at(outer), digits = 8), "), moving away from psi_hat, ",
-          "which can't happen at the true maximum; a re-solve with more starts didn't fix it. Try more starts ",
+          format(psi[inner], digits = 6), " (", format(v(inner), digits = 8), ") to psi = ",
+          format(psi[k], digits = 6), " (", format(v(k), digits = 8), "), moving away from psi_hat, which can't ",
+          "happen at the true maximum; a re-solve with more starts didn't fix it. Try more starts ",
           "(likelyr_control(n_starts =)).",
           call. = FALSE
         )
       }
-      k <- k - 1 # the repaired point may now rise above its own inner neighbour
+      k <- inner # the repaired point may now rise above its own inner neighbour
     }
   }
 
-  # 1. Start at the grid point nearest psi(omega) = psi_hat; omega itself is (nearly) feasible there.
-  psi_omega <- psi_value(estimand, omega)
-  i0 <- which.min(abs(grid - psi_omega))
-  results[[i0]] <- solve_at(i0)
-
-  # 2. and 3. Walk each side outward, with continuation; check the certificate as you go (concave models only).
-  certify <- isTRUE(model[["concave"]])
-  sides <- list(
-    if (i0 < n_grid) c(i0, (i0 + 1):n_grid) else i0, # upward
-    if (i0 > 1) c(i0, (i0 - 1):1) else i0 # downward
-  )
-  for (side in sides) {
-    if (length(side) < 2) next
-    for (k in 2:length(side)) {
-      i <- side[k]
-      results[[i]] <- solve_at(i, previous = results[[side[k - 1]]]$eta)
-      if (certify) repair_inward(side, k - 1)
+  for (k in seq_along(psi)[-1]) {
+    reuse <- if (is.null(known)) NA else match(psi[k], known$psi)
+    res[[k]] <- if (!is.na(reuse)) {
+      known$results[[reuse]]
+    } else {
+      branch_value(model, estimand, omega, psi[k], control, previous = res[[k - 1]]$eta)
     }
+    if (certify) repair_inward(k)
   }
+  list(psi = points, results = res[-1], repairs = repairs + if (is.null(known)) 0L else known$repairs)
+}
 
-  # The ceiling, for every point (concave models: V(psi_hat) is the overall maximum).
-  if (certify) {
-    above <- which(vapply(results, function(r) r$objective, numeric(1)) > ceiling_v + slack(ceiling_v))
-    if (length(above) > 0) {
-      stop(
-        "branch solver inconsistent for omega = ", format_theta(omega), ": the optimal objective at psi = ",
-        format(grid[above[1]], digits = 6), " exceeds its maximum possible value (at omega itself). This points to a ",
-        "constraint not actually satisfied; try a smaller constraint_tol.",
-        call. = FALSE
-      )
-    }
+#' Branch values over a grid for one omega
+#'
+#' For the integration branches: the grid is a set of lattice points including psi_hat = psi(omega). The anchor is
+#' exact (branch_at_anchor()); each side is solved outward by solve_side(), with continuation and the V(c)
+#' certificate.
+#'
+#' @param model,estimand,control As in branch_value().
+#' @param omega The branch's point on the level set.
+#' @param grid Increasing lattice points, including psi_hat.
+#' @return A list: `value` (observed branch values, one per grid point), `objective` (V, scaled by 1/n), `theta`
+#'   (the maximizers), `repairs` (certificate repairs). No NAs: a failure stops.
+#' @noRd
+branch_curve <- function(model, estimand, omega, grid, control) {
+  psi_hat <- psi_value(estimand, omega)
+  i0 <- which(grid == psi_hat)
+  if (length(i0) != 1) {
+    stop("internal: the grid passed to branch_curve() must contain psi_hat exactly once.", call. = FALSE)
   }
-
-  # 4. Return in grid order.
+  anchor <- branch_at_anchor(model, omega)
+  up <- if (i0 < length(grid)) solve_side(model, estimand, omega, anchor, psi_hat, grid[(i0 + 1):length(grid)], control)
+  down <- if (i0 > 1) solve_side(model, estimand, omega, anchor, psi_hat, grid[(i0 - 1):1], control)
+  results <- c(rev(down$results), list(anchor), up$results)
   list(
     value = vapply(results, function(r) r$value, numeric(1)),
     objective = vapply(results, function(r) r$objective, numeric(1)),
     theta = lapply(results, function(r) r$theta),
-    repairs = repairs
+    repairs = sum(down$repairs, up$repairs)
   )
 }

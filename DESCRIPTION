@@ -25,7 +25,8 @@ BugReports: https://github.com/TimRuel/likelyr/issues
 Depends:
     R (>= 4.1)
 Imports:
-    nloptr
+    nloptr,
+    stats
 Suggests:
     testthat (>= 3.0.0)
 Encoding: UTF-8

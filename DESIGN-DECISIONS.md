@@ -210,7 +210,12 @@ writes either kind inside their own ψ.
     profile falls equally ~0.5 at ±0.06, but reaches the 99% cutoff at −0.18 and +0.105). Instead, **after a side is
     walked, if fewer than 10 of its points lie inside its interval, its step is halved and the midpoints solved**
     (existing points stay on the halved lattice; every branch is evaluated at the new points, so the grid stays
-    common). This reacts to the curve actually found. Rejected: per-side steps from one-sided curvature (more
+    common). This reacts to the curve actually found. **One lattice per side, shared by the profile and every integration
+    branch (2027-01-01):** any halving applies to all of them. The profile's walk decides halving first (it is
+    computed first and is cheap), so the integrated likelihood usually inherits a refined lattice; if the IL's own
+    interval comes out sparse on a side, the IL halves it, solving every branch at the midpoints, and the profile is
+    computed at them too (one cheap branch each). So at every ψ in a region, the profile and every branch have a value
+    or none do: no holes, and profile/IL comparison is always point by point. Rejected: per-side steps from one-sided curvature (more
     machinery, little gain). If sparse sides prove common, the better refinement is to set each side's step after a
     short provisional walk (e.g. until the drop reaches 1), which measures asymmetry at the right scale.
   - **The profile's extent:** walked outward from ψ̂ on each side until log PL has dropped below its maximum by more

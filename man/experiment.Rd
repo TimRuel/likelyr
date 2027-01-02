@@ -19,12 +19,15 @@ a model without a default is an error. \strong{Defines the estimand.}}
 }
 \value{
 An object of class \code{likelyr_experiment}: the four choices (with defaults resolved), \code{theta_hat},
-\code{psi_hat}, the \code{grid}, empty result slots for the profile and integrated likelihoods, and the call.
+\code{psi_hat}, the range of psi, the grid \code{lattice} (anchor and step), empty result slots for the profile and
+integrated likelihoods, and the call.
 }
 \description{
 Collects every choice that defines an integrated-likelihood analysis (the model with its data, the parameter of
 interest, the distribution of \eqn{\omega}, and the numerical settings), checks them, and computes what follows
-from them once: the MLE \eqn{\hat\theta}, \eqn{\hat\psi = \psi(\hat\theta)}, and the \eqn{\psi} grid.
+from them once: the MLE \eqn{\hat\theta}, \eqn{\hat\psi = \psi(\hat\theta)}, and the spacing of the \eqn{\psi}
+grid (a lattice \eqn{\hat\psi \pm k \cdot} step; how far it reaches is decided when the likelihoods are
+computed).
 Profile and integrated likelihoods are then computed from it with \code{profile(L(ex))} and \code{integrate(L(ex))}.
 }
 \seealso{

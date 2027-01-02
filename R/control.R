@@ -1,6 +1,6 @@
 # control.R
 #
-# Numerical settings: the ψ grid, the number of ω draws, the seed, solver settings, check tolerances, and warning
+# Numerical settings: how the ψ grid is laid out, the number of ω draws, the seed, solver settings, check tolerances, and warning
 # thresholds. Everything here affects accuracy, run time or what gets reported, never what is being estimated.
 #
 # Layer:  numerics
@@ -20,9 +20,16 @@
 #' Settings that control how the profile and integrated likelihoods are computed. None of them changes what is
 #' being estimated; they affect accuracy, run time and reporting.
 #'
-#' @param grid Numeric vector of \eqn{\psi} values at which the likelihoods are evaluated: finite, strictly
-#'   increasing, at least 3 points. For now required: the automatic default is still to be designed.
-#'   *Numerics only.*
+#' @param grid_step Spacing of the \eqn{\psi} grid, a lattice \eqn{\hat\psi \pm k \cdot} `grid_step`. `NULL`
+#'   (default): derived from the profile likelihood's curvature at \eqn{\hat\psi}, so the `ci_level` interval gets
+#'   about `grid_points` points on each side. Or one positive number. How far the grid reaches is decided by the
+#'   curves themselves, not set here. *Numerics only.*
+#' @param grid_points Target number of grid points on each side of \eqn{\hat\psi} inside the `ci_level` interval,
+#'   when the step is derived. A side that ends up with fewer than 10 is refined (its step halved). *Numerics only.*
+#' @param ci_level The confidence level whose likelihood-ratio interval the grid is guaranteed to cover (lower levels
+#'   are covered too). *Numerics only.*
+#' @param grid_margin How far beyond the `ci_level` cutoff the grid reaches, as an extra drop in log-likelihood, so
+#'   interval endpoints are bracketed by grid points. *Numerics only.*
 #' @param draws Number of \eqn{\omega} draws for the integrated likelihood. More draws, smaller Monte Carlo error.
 #'   *Numerics only.*
 #' @param seed Whole number seeding the draws (any value `set.seed()` accepts, including 0). If `NULL`, one is chosen
@@ -50,9 +57,12 @@
 #'
 #' @seealso [experiment()]
 #' @examples
-#' likelyr_control(grid = seq(0.9, 1.38, by = 0.01), draws = 250, seed = 1)
+#' likelyr_control(draws = 250, seed = 1)
 #' @export
-likelyr_control <- function(grid = NULL,
+likelyr_control <- function(grid_step = NULL,
+                            grid_points = 20,
+                            ci_level = 0.99,
+                            grid_margin = 0.5,
                             draws = 250,
                             seed = NULL,
                             tol = 1e-8,
@@ -83,7 +93,10 @@ likelyr_control <- function(grid = NULL,
 
   # 3. Build and validate. Returned visibly, so it prints at the console.
   control <- new_control(
-    grid = grid,
+    grid_step = grid_step,
+    grid_points = grid_points,
+    ci_level = ci_level,
+    grid_margin = grid_margin,
     draws = draws,
     seed = seed,
     seed_chosen = seed_chosen,
@@ -132,7 +145,7 @@ validate_control <- function(control) {
     )
   }
   fields <- c(
-    "grid", "draws", "seed", "seed_chosen", "tol", "max_eval", "local_solver", "local_tol", "n_starts",
+    "grid_step", "grid_points", "ci_level", "grid_margin", "draws", "seed", "seed_chosen", "tol", "max_eval", "local_solver", "local_tol", "n_starts",
     "constraint_tol", "concentration_threshold", "critical_tol", "grad_tol", "shape_pairs", "defaulted"
   )
   missing_fields <- setdiff(fields, names(control))
@@ -144,18 +157,13 @@ validate_control <- function(control) {
     )
   }
 
-  # 2. The grid. Required for now (DESIGN-DECISIONS.md §5: the default grid is decided once profiles can be
-  #    computed). At least 3 points: fewer can't show the shape of a curve.
-  if (is.null(control[["grid"]])) {
-    stop(
-      "`grid` is required for now (an automatic grid isn't available yet): give the psi values to evaluate, ",
-      "e.g. likelyr_control(grid = seq(0.9, 1.38, by = 0.01)).",
-      call. = FALSE
-    )
+  # 2. The grid settings (DESIGN-DECISIONS.md §4: a lattice anchored at psi_hat, extent decided by the curves).
+  if (!is.null(control[["grid_step"]])) {
+    check_number(control[["grid_step"]], arg = "grid_step", lower = 0, inclusive = FALSE)
   }
-  check_numeric_vector(control[["grid"]], arg = "grid", min_length = 3, increasing = TRUE)
-  # Checking the grid against the range of psi needs the estimand and model, so it belongs in a
-  # check_control(control, estimand, model) later (the range question is open, DESIGN-DECISIONS.md §8).
+  check_count(control[["grid_points"]], arg = "grid_points")
+  check_number(control[["ci_level"]], arg = "ci_level", lower = 0, upper = 1, inclusive = FALSE)
+  check_number(control[["grid_margin"]], arg = "grid_margin", lower = 0)
 
   # 3. The other settings.
   check_count(control[["draws"]], arg = "draws")
@@ -193,12 +201,15 @@ validate_control <- function(control) {
 
 #' @export
 print.likelyr_control <- function(x, ...) {
-  # The grid summarized ("49 points on [0.9, 1.38]"), then one line per setting, marking defaults and a chosen seed.
+  # One line per setting, marking defaults and a chosen seed.
   mark <- function(setting) if (setting %in% x[["defaulted"]]) "  (default)" else ""
-  grid <- x[["grid"]]
   lines <- c(
-    paste0("  grid:                    ", length(grid), " points on [", format(min(grid)), ", ",
-           format(max(grid)), "]"),
+    paste0("  grid_step:               ",
+           if (is.null(x[["grid_step"]])) "derived from the profile's curvature" else format(x[["grid_step"]]),
+           mark("grid_step")),
+    paste0("  grid_points:             ", x[["grid_points"]], " per side", mark("grid_points")),
+    paste0("  ci_level:                ", x[["ci_level"]], mark("ci_level")),
+    paste0("  grid_margin:             ", x[["grid_margin"]], mark("grid_margin")),
     paste0("  draws:                   ", x[["draws"]], mark("draws")),
     paste0("  seed:                    ", x[["seed"]],
            if (x[["seed_chosen"]]) "  (chosen automatically; pass it as `seed` to reproduce)" else ""),

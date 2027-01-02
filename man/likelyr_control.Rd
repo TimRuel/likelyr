@@ -5,7 +5,10 @@
 \title{Numerical settings}
 \usage{
 likelyr_control(
-  grid = NULL,
+  grid_step = NULL,
+  grid_points = 20,
+  ci_level = 0.99,
+  grid_margin = 0.5,
   draws = 250,
   seed = NULL,
   tol = 1e-08,
@@ -21,9 +24,19 @@ likelyr_control(
 )
 }
 \arguments{
-\item{grid}{Numeric vector of \eqn{\psi} values at which the likelihoods are evaluated: finite, strictly
-increasing, at least 3 points. For now required: the automatic default is still to be designed.
-\emph{Numerics only.}}
+\item{grid_step}{Spacing of the \eqn{\psi} grid, a lattice \eqn{\hat\psi \pm k \cdot} \code{grid_step}. \code{NULL}
+(default): derived from the profile likelihood's curvature at \eqn{\hat\psi}, so the \code{ci_level} interval gets
+about \code{grid_points} points on each side. Or one positive number. How far the grid reaches is decided by the
+curves themselves, not set here. \emph{Numerics only.}}
+
+\item{grid_points}{Target number of grid points on each side of \eqn{\hat\psi} inside the \code{ci_level} interval,
+when the step is derived. A side that ends up with fewer than 10 is refined (its step halved). \emph{Numerics only.}}
+
+\item{ci_level}{The confidence level whose likelihood-ratio interval the grid is guaranteed to cover (lower levels
+are covered too). \emph{Numerics only.}}
+
+\item{grid_margin}{How far beyond the \code{ci_level} cutoff the grid reaches, as an extra drop in log-likelihood, so
+interval endpoints are bracketed by grid points. \emph{Numerics only.}}
 
 \item{draws}{Number of \eqn{\omega} draws for the integrated likelihood. More draws, smaller Monte Carlo error.
 \emph{Numerics only.}}
@@ -67,7 +80,7 @@ Settings that control how the profile and integrated likelihoods are computed. N
 being estimated; they affect accuracy, run time and reporting.
 }
 \examples{
-likelyr_control(grid = seq(0.9, 1.38, by = 0.01), draws = 250, seed = 1)
+likelyr_control(draws = 250, seed = 1)
 }
 \seealso{
 \code{\link[=experiment]{experiment()}}

@@ -191,18 +191,28 @@ writes either kind inside their own ψ.
   numerical and disappears with correct global-maximum branches).
 - **[D] (2027-01-01) The ψ grid is a lattice anchored at ψ̂; its extent comes from the curves themselves.**
   Replaces "the grid is fixed when the experiment is built" and the required user grid.
-  - **Lattice:** ψ̂ + k·step_up above ψ̂ and ψ̂ − k·step_down below (k = 1, 2, ...), plus ψ̂ itself. Anchored at ψ̂
-    because: every branch's solution at ψ̂ is ω itself (no solve: branch value ℓ(ω; y)); the profile's maximum is
-    exactly on the grid; and the walk starts at a solved point. The profile and every integration branch use the
-    same lattice, so pointwise averaging and profile/IL comparison need no interpolation. Stored in the experiment
-    (anchor and the two steps); each operation decides its own extent on it.
-  - **Steps, derived from the data (default):** one-sided curvature of the profile at ψ̂, from one-sided second
-    differences (two extra branch solves per side, in `experiment()`), gives each side's standard error; each side's
-    step is set so the `ci_level` interval gets about `grid_points` (default 20) points on that side. Per side because
-    profiles are often asymmetric. **Safety net:** if a walked side ends up with fewer than 10 points inside its
-    interval, its step is halved and the midpoints filled in (existing points stay on the halved lattice; every
-    branch is evaluated at the new points, so the grid stays common). Override: `grid_step` (one number, or
-    `c(down, up)`).
+  - **Lattice:** ψ̂ ± k·step (k = 0, 1, 2, ...). Anchored at ψ̂ (as R's `profile.glm` anchors at the MLE): the
+    profile's maximum is exactly on the grid, every branch's solution at ψ̂ is ω itself (no solve: branch value
+    ℓ(ω; y)), and the walk starts at a solved point. The benefits are modest; an evenly spaced grid with ψ̂ added would
+    also work, but anchoring is cheap and standard. The profile and every integration branch use the same lattice,
+    so pointwise averaging and profile/IL comparison need no interpolation. Stored in the experiment (anchor and
+    step); each operation decides its own extent on it.
+  - **One step, derived from the data (default; revised 2027-01-01):** the profile's curvature at ψ̂, from a
+    two-sided second difference at ψ̂ ± h (two branch solves in `experiment()`), gives the standard error SE (near
+    its peak a log-likelihood is close to a parabola: drop ≈ d² / (2·SE²)). step = z·SE / `grid_points`, z the normal
+    quantile for `ci_level` (2.576 at 99%), `grid_points` = 20: about 20 points per side inside the interval. h starts
+    at 0.01·(1 + |ψ̂|) and is refined once to SE/2 (two more solves), so the curvature is measured on the curve's own
+    scale. If ψ̂ is closer than h to a range endpoint, a one-sided difference is used. Override: `grid_step` (one
+    positive number). As in R's `profile.glm`, steps are in units of the standard error.
+  - **Asymmetry: per-side halving, not per-side curvature.** Asymmetry mostly appears away from the peak (in the
+    higher-order terms); at the small h used for curvature both sides look alike, so one-sided curvature would
+    barely differ from the two-sided one and wouldn't predict the asymmetry that matters (the bird-data entropy
+    profile falls equally ~0.5 at ±0.06, but reaches the 99% cutoff at −0.18 and +0.105). Instead, **after a side is
+    walked, if fewer than 10 of its points lie inside its interval, its step is halved and the midpoints solved**
+    (existing points stay on the halved lattice; every branch is evaluated at the new points, so the grid stays
+    common). This reacts to the curve actually found. Rejected: per-side steps from one-sided curvature (more
+    machinery, little gain). If sparse sides prove common, the better refinement is to set each side's step after a
+    short provisional walk (e.g. until the drop reaches 1), which measures asymmetry at the right scale.
   - **The profile's extent:** walked outward from ψ̂ on each side until log PL has dropped below its maximum by more
     than the cutoff (χ²₁,`ci_level` / 2; 3.317 at 99%) plus `grid_margin` (default 0.5).
   - **The IL's extent, from an exact bound:** every branch value at c is ℓ(θ*; y) for some θ* with ψ(θ*) = c, and the
@@ -223,11 +233,11 @@ writes either kind inside their own ψ.
     stretch (under ~1.1 steps) is never evaluated, so the interval can only err wider there (conservative).
   - **ψ̂ at an endpoint of the range** (e.g. entropy 0, all counts in one category): the anchor itself can't be solved;
     an error in `experiment()`.
-  - **Settings in `likelyr_control()`:** `grid_step = NULL` (derived) or a number / `c(down, up)`; `grid_points = 20`;
-    `ci_level = 0.99`; `grid_margin = 0.5`. **[P]** The required `grid` argument is dropped: a hand-made grid would
-    break the anchoring and the bound's guarantee. Control over the grid is through the settings above.
+  - **Settings in `likelyr_control()`:** `grid_step = NULL` (derived) or one positive number; `grid_points = 20`;
+    `ci_level = 0.99`; `grid_margin = 0.5`. **[D]** The `grid` argument is dropped: a hand-made grid would break the
+    anchoring and the bound's guarantee. Control over the grid is through the settings above.
   - **Simulation:** each replicate has its own ψ̂, so its own lattice (open item 8 resolved: per replicate).
-  - `record()` compares the lattice (anchor and steps) instead of a fixed grid.
+  - `record()` compares the lattice (anchor and step) instead of a fixed grid.
 - **[D] (2026-12-31) Grid points must lie strictly inside the range of ψ, for now**, even at an endpoint marked
   included. At an included endpoint the level set is on the edge of the parameter space (entropy 0: the vertices),
   which in η is at infinity, so `auglag()` can't reach it and the branch value there is a limit. Refusing such grid
